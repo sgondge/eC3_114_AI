@@ -172,18 +172,22 @@ void GPTM0_ProcessEvents(void)
 		gptm0_error_check_ready = 0;
 
 		if (currentState == STATE_COOKING || currentState == STATE_LOCK) {
-			if (I2C_Rx_Data[2] != 8 && !left.error) {
+			if (stoveErrCode(0) != 8 && !left.error) {
+				DLOGW(DC_PWR, "L err %d, session closed", (int)stoveErrCode(0));
 				left.error = true;
 				closeSession(&leftPanSession);
-			} else if (I2C_Rx_Data[2] == 8 && left.error) {
+			} else if (stoveErrCode(0) == 8 && left.error) {
+				DLOG(DC_PWR, "L err cleared");
 				left.error = false;
 			}
 
 			if (eCooker.numberOfPlates == DOUBLE_STOVE) {
-				if (I2C1_Rx_Data[2] != 8 && !right.error) {
+				if (stoveErrCode(1) != 8 && !right.error) {
+					DLOGW(DC_PWR, "R err %d, session closed", (int)stoveErrCode(1));
 					right.error = true;
 					closeSession(&rightPanSession);
-				} else if (I2C1_Rx_Data[2] == 8 && right.error) {
+				} else if (stoveErrCode(1) == 8 && right.error) {
+					DLOG(DC_PWR, "R err cleared");
 					right.error = false;
 				}
 			}

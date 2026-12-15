@@ -31,4 +31,9 @@ extern bool ecConfig;
 
 void eCooker_Configuration (void);
 bool isStoveI2cConnected(void);
+/* 1.1.4: error code of a plate (0 = left / single, 1 = right) as the UI and the session logic see it.
+ * 8 = no error. E0 (no pan) is reported only after it has lasted E0_DELAY_MS without a break, so
+ * briefly lifting the pot does not raise an error, stop the session or beep. Other codes: at once. */
+#define E0_DELAY_MS 5000u
+uint8_t stoveErrCode(uint8_t plate);
 #endif

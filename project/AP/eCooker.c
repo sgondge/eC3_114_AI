@@ -36,3 +36,20 @@ void eCooker_Configuration (void) {
 bool isStoveI2cConnected(void) {
 	return ((i2c0_master_connected != 0) || (i2c1_master_connected != 0)) ? true : false;
 }
+
+/* 1.1.4: see eCooker.h */
+uint8_t stoveErrCode(uint8_t plate) {
+	extern vu32 bftm0_ct;
+	static uint32_t e0_since[2] = {0, 0};          /* 0 = not in E0 */
+	uint8_t raw;
+	plate = plate ? 1u : 0u;
+	raw = plate ? I2C1_Rx_Data[2] : I2C_Rx_Data[2];
+	if (raw != 0u) {
+		e0_since[plate] = 0;
+		return raw;
+	}
+	if (e0_since[plate] == 0u) {
+		e0_since[plate] = (uint32_t)bftm0_ct | 1u;
+	}
+	return (((uint32_t)bftm0_ct - e0_since[plate]) >= E0_DELAY_MS) ? 0u : 8u;
+}

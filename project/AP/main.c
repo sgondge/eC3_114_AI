@@ -370,13 +370,13 @@ int main() {
 						if (left.error || right.error) {
 							bool selectedHasError = (bool)((selectedPan == 0 && left.error) || (selectedPan == 1 && right.error));
 							if (selectedHasError && eCooker.numberOfPlates == DOUBLE_STOVE) {
-								uint8_t code = (selectedPan == 0) ? I2C_Rx_Data[2] : I2C1_Rx_Data[2];
+								uint8_t code = (selectedPan == 0) ? stoveErrCode(0) : stoveErrCode(1);
 								if (code != 8) writeErrCodeToSevenSeg(code);
 							} else if (eCooker.numberOfPlates == DOUBLE_STOVE) {
 								writePowerLevel(left.power, right.power);
 								LEDC_setSingleRedLED(selectedPan == 0 ? left.power : right.power);
 							} else {
-								if (I2C_Rx_Data[2] != 8) writeErrCodeToSevenSeg(I2C_Rx_Data[2]);
+								if (stoveErrCode(0) != 8) writeErrCodeToSevenSeg(stoveErrCode(0));
 							}
 						}
 
@@ -670,9 +670,9 @@ int main() {
 				 }
 				 
 				if (((I2C_Rx_Data[15] == Rx_Data_Sum) || (Rx_Data_Sum==0)) && currentState != STATE_ONOFF  && currentState != STATE_FACTORY && !turnOff) {
-					if ((currentState == STATE_COOKING || currentState == STATE_LOCK) && (I2C_Rx_Data[2] == 0 || I2C_Rx_Data[2] == 1 || I2C_Rx_Data[2] == 2 || I2C_Rx_Data[2] == 3 || I2C_Rx_Data[2] == 4 || I2C_Rx_Data[2] == 5 || I2C_Rx_Data[2] == 6 || I2C_Rx_Data[2] == 7)) {//Li's Changes
+					if ((currentState == STATE_COOKING || currentState == STATE_LOCK) && (stoveErrCode(0) == 0 || stoveErrCode(0) == 1 || stoveErrCode(0) == 2 || stoveErrCode(0) == 3 || stoveErrCode(0) == 4 || stoveErrCode(0) == 5 || stoveErrCode(0) == 6 || stoveErrCode(0) == 7)) {//Li's Changes
 							if (selectedPan == 0 || eCooker.numberOfPlates == SINGLE_STOVE) {
-								writeErrCodeToSevenSeg(I2C_Rx_Data[2]);
+								writeErrCodeToSevenSeg(stoveErrCode(0));
 							} else {
 								writePowerLevel(left.power, right.power);
 							}
@@ -681,7 +681,7 @@ int main() {
 										leftErr.errorTimerActive = true;
 								}
 								else if (((device_time - leftErr.last_device_time_err) >= ERROR_STATE_THRESHOLD) && !leftErr.errorSent) {
-										addErrC(epoch_time, I2C_Rx_Data[2]);
+										addErrC(epoch_time, stoveErrCode(0));
 										leftErr.errorSent = true;
 										leftErr.errorTimerActive=false;
 								}
@@ -699,18 +699,18 @@ int main() {
 					}
 				
 			if (((I2C1_Rx_Data[15] == Rx_Data_Sum) || (Rx_Data_Sum==0)) && currentState != STATE_ONOFF && currentState != STATE_FACTORY && !turnOff) {	// Li's Change
-					if ((currentState == STATE_COOKING || currentState == STATE_LOCK) && (I2C1_Rx_Data[2] == 0 || I2C1_Rx_Data[2] == 1 || I2C1_Rx_Data[2] == 2 || I2C1_Rx_Data[2] == 3 || I2C1_Rx_Data[2] == 4 || I2C1_Rx_Data[2] == 5 || I2C1_Rx_Data[2] == 6 || I2C1_Rx_Data[2] == 7)) { //Li's Changes
+					if ((currentState == STATE_COOKING || currentState == STATE_LOCK) && (stoveErrCode(1) == 0 || stoveErrCode(1) == 1 || stoveErrCode(1) == 2 || stoveErrCode(1) == 3 || stoveErrCode(1) == 4 || stoveErrCode(1) == 5 || stoveErrCode(1) == 6 || stoveErrCode(1) == 7)) { //Li's Changes
 												if (selectedPan == 1) {
-								writeErrCodeToSevenSeg(I2C1_Rx_Data[2]);
+								writeErrCodeToSevenSeg(stoveErrCode(1));
 							} else {
 								writePowerLevel(left.power, right.power);
 							}
-							addErrC(epoch_time, I2C1_Rx_Data[2]);
+							addErrC(epoch_time, stoveErrCode(1));
 								if (!rightErr.errorTimerActive) {
 										rightErr.last_device_time_err = device_time;
 										rightErr.errorTimerActive = true;
 								} else if (((device_time - rightErr.last_device_time_err) >= ERROR_STATE_THRESHOLD) && !rightErr.errorSent) {
-										addErrC(epoch_time, I2C1_Rx_Data[2]);
+										addErrC(epoch_time, stoveErrCode(1));
 										rightErr.errorSent = true;									
 										rightErr.errorTimerActive=false;
 								}
