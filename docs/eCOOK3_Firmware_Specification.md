@@ -447,7 +447,7 @@ Input filtering rejects samples outside valid ranges: Vg must be 200–300V, Ag 
 
 ### 8.2 Battery Monitoring
 
-Battery voltage is measured via the HT32F54253 internal ADC on channel 9 (PA7) in continuous conversion mode. The charging status is read from PD0 (active-low CHG pin). Battery data is reported in the meta payload as a combined string: voltage + charging flag (e.g., "3.85X1" means 3.85V, charging).
+Battery voltage is measured via the HT32F54253 internal ADC on channel 9 (PA7) in continuous conversion mode. The charging status is read from PD0 (active-low CHG pin). Battery data is reported in the meta payload as a combined string: voltage + charging flag (e.g., "3.31X1" means 3.31 V, not charging; "3.45X0" means 3.45 V, charging — X1 = CHG high = not charging, X0 = CHG low = charging). From 1.1.4 a `BatS` field carries the battery state — see eCook3_1.1.4_battery_state_spec.md.
 
 ## 9. GSM Module & MQTT Communication
 
@@ -709,7 +709,7 @@ Transmitted once on each stove power-on and periodically thereafter (`metaInterv
 | devID.sid | string | `AT+ICCID` | 20-digit SIM ICCID (subscriber ID) |
 | devID.loc | string | `AT+CLBS` | Geolocation as `latitude,longitude` |
 | ts | number | RTC epoch | Epoch seconds at transmission |
-| stat.BatV | string | ADC + CHG pin | `<volts>X<charging>` (e.g. `3.85X1`), or `NA` if out of 0–4.2 V range |
+| stat.BatV | string | ADC + CHG pin | `<volts>X<chg>` (e.g. `3.31X1`; X1 = not charging, X0 = charging), or `NA` if out of 0–4.2 V range |
 | stat.STL | string | counters | `nconn X ntimer X nlock` — connect / timer-use / lock-use counts since last meta |
 | stat.stvcnt | string | counter | Stove power-on count since last meta |
 

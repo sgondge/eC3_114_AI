@@ -18,7 +18,7 @@ The application talks to AWS IoT Core over MQTT using a SIMCom A7682E Cat-1 LTE 
 - Capacitive touch UI, 7-segment display, red/RGB LEDs, and buzzer feedback
 - Independent left/right cooking sessions with persistent flash storage
 - MQTT payloads: meta, cooking (full or essential), errors, connection retry
-- OTA commands: `fw`, `fota`, `pu`, `lb`, `so`, `mr`, `rd`, `rp`, `pg`
+- OTA commands: `fw`, `fota`, `pu`, `lb`, `so`, `mr`, `rd`, `rp`, `pg`, `qos`, `gr` (GSM reboot), `fr` (factory reset)
 - Factory CLI and GSM bridge mode for provisioning
 - SIM APN selection (Onomondo / Aeris) from ICCID prefix
 
