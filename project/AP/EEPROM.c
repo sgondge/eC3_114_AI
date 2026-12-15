@@ -143,9 +143,10 @@ ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void) {
     uint32_t cook_end = COOK_SESSION_MAX_ADDR;
     uint32_t last_page;
 
-    if (cook_end >= opt_page) {
-        cook_end = opt_page - 1u;
-    }
+#if (COOK_SESSION_MAX_ADDR >= LIBCFG_FLASH_SIZE)  /* only if the cook region is ever grown into the option-byte page */
+    cook_end = opt_page - 1u;
+#endif
+    (void)opt_page;
     last_page = (cook_end / FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE;
 
     primask = __get_PRIMASK();

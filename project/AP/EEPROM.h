@@ -12,7 +12,10 @@
 
 #define NUMBER_COOKING_SESSIONS_ADDRESS 	0x00018C00
 #define COOK_SESSION_BASE_ADDR 0x00019000
-#define COOK_SESSION_MAX_ADDR 0x0001FF00
+/* 1.1.4: the store ends at the last byte before the option-byte page (0x0001FC00). It was 0x0001FF00,
+ * which put the last 38 slots inside that page, where they could be written but never erased.
+ * COOK_SESSION_BASE_ADDR is unchanged. COOK_SESSION_MAX_COUNT becomes 1382 (was 1420). */
+#define COOK_SESSION_MAX_ADDR 0x0001FBFF
 #define COOK_SESSION_SIZE      20
 #define COOK_SESSION_MAX_COUNT ((COOK_SESSION_MAX_ADDR - COOK_SESSION_BASE_ADDR + 1 - COOK_SESSION_SIZE) / COOK_SESSION_SIZE + 1)
 
