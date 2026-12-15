@@ -253,7 +253,9 @@ int UART0_getchar(void)
 
 //-----------------------------------------------------------------------------
 int UART0_getBufferSpace (void) {
-	return (txd_comm0.read_pt > txd_comm0.write_pt)? txd_comm0.write_pt - txd_comm0.read_pt : UART0_BUF_SIZE - txd_comm0.read_pt + txd_comm0.write_pt;
+	/* 1.1.4: free bytes in the transmit ring. The old pointer arithmetic never returned 0, so callers
+	 * never waited and a string longer than the ring overwrote its own unsent bytes. */
+	return UART0_BUF_SIZE - (int)(*(volatile u16 *)&txd_comm0.cnt);
 }
 
 void sendCommandGSM(const char* data) {
@@ -341,6 +343,15 @@ bool sendToGSMAndPrintResponse(HT_USART_TypeDef *thisUsart, const char* data, co
 			if (--guard2 <= 0) { break; }
 		}
     UART0_tx_data((u8*)"\r\n", 2);
+    /* 1.1.4: start the 42 ms reply wait only when the last byte has left the ring (bounded at
+     * 120 ms), so a long MQTT payload does not use up the wait before the modem can answer. */
+    {
+        extern vu32 bftm0_ct;
+        uint32_t tx_start = bftm0_ct;
+        while ((*(volatile u16 *)&txd_comm0.cnt != 0U) && ((bftm0_ct - tx_start) < 120U)) {
+            __NOP();
+        }
+    }
     delay(); 
     while (timeout--) {
         gsmChar = UART0_getchar(); 
