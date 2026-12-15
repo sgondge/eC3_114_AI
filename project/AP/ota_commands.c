@@ -112,6 +112,16 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
     fwUpdate = parsed;
     fotaAvailable = false;  /* fwUpdate no longer holds FOTA data */
     updateAvailable = true;
+    if (parsed.success) {
+        /* the URL is printed up to '?' only */
+        size_t q = strcspn(parsed.data, "?");
+        char shown[64];
+        strlcpy0(shown, parsed.data, (q + 1U < sizeof(shown)) ? (q + 1U) : sizeof(shown));
+        DLOG(DC_OTA, "fw url %s%s xapi=%d, waiting for stove OFF and empty store", shown,
+             parsed.data[q] ? "?<cut>" : "", parsed.xapi);
+    } else {
+        DLOGE(DC_OTA, "fw without URL");
+    }
 
     mqtt_send_action_response("fw", cid, parsed.success, 1);
 
@@ -340,6 +350,7 @@ static bool command_lb(int cid, cJSON* root, cJSON* data, char* err, size_t err_
 // ---------- "so": shutoff ----------
 static bool command_so(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)root; (void)data; (void)err; (void)err_sz;
+    DLOG(DC_FSM, "so: shutoff");
     shutoff_func();
     mqtt_send_action_response("so", cid, true, 1);
     return true;
@@ -401,6 +412,7 @@ static bool command_fota(int cid, cJSON* root, cJSON* data, char* err, size_t er
     strlcpy0(fwUpdate.ty, "fota", sizeof(fwUpdate.ty));
 
     fotaAvailable = true;
+    DLOG(DC_OTA, "fota queued, runs at stove OFF");
     mqtt_send_action_response("fota", cid, true, 1);
 
     return true;
@@ -427,9 +439,17 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data) {
     };
     for (size_t i = 0; i < sizeof(CMDS)/sizeof(CMDS[0]); i++) {
         if (strcmp(ty, CMDS[i].name) == 0) {
-            return CMDS[i].handle(cid, root, data, err, sizeof(err));
+            bool ok;
+            DLOG(DC_CMD, "rx %s cid=%d", ty, cid);
+            ok = CMDS[i].handle(cid, root, data, err, sizeof(err));
+            if (err[0] != '\0') {
+                DLOGW(DC_CMD, "%s cid=%d: %s", ty, cid, err);
+            }
+            DLOG(DC_CMD, "%s cid=%d %s", ty, cid, ok ? "applied" : "not applied");
+            return ok;
         }
     }
+    DLOGW(DC_CMD, "rx unknown '%s' cid=%d, rejected", ty, cid);
 //    printf("Unknown 'ty': %s (cid=%d)\n", ty, cid);
     mqtt_send_action_response(ty, cid, false, 1);
     return false;

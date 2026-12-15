@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "cli.h"
+#include "dbg_log.h"
 #include "utils.h"
 #include "ht32f5xxxx_wdt.h"
 
@@ -423,7 +424,18 @@ char* Emulated_EEPROM_Read_Secret_Key(void) {
     return key_string_buf;
 }
 
+static ErrStatus write_runtime_params(void);
 ErrStatus Emulated_EEPROM_Write_RuntimeParams(void) {
+    ErrStatus r = write_runtime_params();
+    if (r == SUCCESS) {
+        DLOG(DC_SYS, "params saved");
+    } else {
+        DLOGE(DC_SYS, "params save failed (flash)");
+    }
+    return r;
+}
+
+static ErrStatus write_runtime_params(void) {
     FLASH_State FLASHState;
     uint32_t i;
     uint32_t *pParams;

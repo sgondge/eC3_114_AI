@@ -10,6 +10,7 @@
 #include "LEDC.h"
 #include "RTC.h"
 #include "cli.h"
+#include "dbg_log.h"
 #include "eCooker.h"
 #include "FSM.h"
 #include "buzzer.h"
@@ -207,6 +208,7 @@ void updateDelay(void){
 void fotaUpdate(void) {
 	if (fotaAvailable && currentState == STATE_ONOFF) {
 		/* Only clear flag when we actually sent the command; otherwise keep retrying */
+		DLOG(DC_OTA, "fota: AT+CFOTA sent to modem");
 		if (gsmFotaDownload(fwUpdate.data)) {
 			fotaAvailable = false;
 		}
@@ -248,6 +250,7 @@ void process_uart_json_messages(void) {
 
         cJSON *root = cJSON_Parse(json_buf);
         if (!root) {
+            DLOGE(DC_CMD, "command JSON not parsed, len %d", (int)strlen(json_buf));
         } else {
             cJSON *ty   = cJSON_GetObjectItemCaseSensitive(root, "ty");
             cJSON *cid  = cJSON_GetObjectItemCaseSensitive(root, "cid");
@@ -262,8 +265,10 @@ void process_uart_json_messages(void) {
                     last_cid = corr_id;
                     (void)dispatch_command(type, corr_id, root, data);
                 } else {
+                    DLOGW(DC_CMD, "dup cid %d (%s) ignored", corr_id, type);
                 }
             } else {
+                DLOGW(DC_CMD, "command without ty/cid ignored");
             }
             cJSON_Delete(root);
         }
@@ -329,7 +334,7 @@ int main() {
 		globalPayload.devID.loc = "NA";
 		globalPayload.devID.sid = "NA";
 			
-		printf("ATEC CLI\n");
+		printf("ATEC eCook3\r\n");
 		
     while (1) {	
 				if(!ecConfig && ((bftm0_ct % 100 == 0 && last_bftm0_ct_ecConfig != bftm0_ct) || i2c1_master_connected || (I2C_Rx_Data[1] == 3) || (I2C1_Rx_Data[1] == 3))){

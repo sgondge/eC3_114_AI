@@ -1,5 +1,6 @@
 #include "ht32.h"
 #include "FSM.h"
+#include "dbg_log.h"
 #include <stdlib.h>
 #include <string.h>
 #include "LEDC.h"
@@ -159,8 +160,13 @@ void closeSession(CookingSession* session) {
         if (session->offTime < session->onTime) {
             session->offTime = session_time_now(on_is_epoch);
         }
+        if ((session->offTime - session->onTime) <= 5U) {
+            DLOG(DC_COOK, "%c end after %u s, too short, not stored", session->pan,
+                 (unsigned int)(session->offTime - session->onTime));
+        }
         if ((session->offTime - session->onTime) > 5U) {
             if ((session->offTime - session->onTime) > 7200U) {
+                DLOGW(DC_COOK, "%c session over 2 h, onT clipped", session->pan);
                 session->onTime = session->offTime - 7200U;
             }
             cook_done = true;
@@ -177,7 +183,7 @@ void closeSession(CookingSession* session) {
                         globalPayload.stat.Vg
                     );
                 } else {
-                    Emulated_EEPROM_Write_Cook_Session(
+                    if (Emulated_EEPROM_Write_Cook_Session(
                         sess_count,
                         session->pan,
                         session->onTime,
@@ -185,7 +191,14 @@ void closeSession(CookingSession* session) {
                         session->power,
                         globalPayload.stat.Ag,
                         globalPayload.stat.Vg
-                    );
+                    ) != SUCCESS) {
+                        DLOGE(DC_COOK, "store #%d %c failed (flash write)", (int)sess_count, session->pan);
+                    } else {
+                        DLOG(DC_COOK, "stored #%d %c %lu-%lu lvl %u (%u s) Ag=%d mA Vg=%d V", (int)sess_count,
+                             session->pan, (unsigned long)session->onTime, (unsigned long)session->offTime,
+                             (unsigned int)session->power, (unsigned int)(session->offTime - session->onTime),
+                             (int)(globalPayload.stat.Ag * 1000.0f), (int)globalPayload.stat.Vg);
+                    }
                     Emulated_EEPROM_Write_Cooking_Session_Num(sess_count + 1);
                 }
             }
@@ -205,6 +218,8 @@ void startSession(CookingSession* session, uint16_t newPower) {
     session->power = newPower;
     session->active = true;
     session->offTime = 0U;
+    DLOG(DC_COOK, "%c start lvl %u onT=%lu%s", session->pan, (unsigned int)newPower,
+         (unsigned long)session->onTime, __init_sync_time__ ? "" : " (no epoch)");
     updateCookingTimeMonitor();
 		pg_avg_reset();
 }
@@ -406,6 +421,9 @@ void enterState(State newState) {
     currentState = newState;
     lastEvent = EVENT_INVALID;
     __set_PRIMASK(primask);
+    if (previousState != newState) {
+        DLOG(DC_FSM, "state %s -> %s", fsmStateName((int)previousState), fsmStateName((int)newState));
+    }
 
     /* Wake touch controller as soon as we leave OFF state so keys are accepted sooner */
     if (previousState == STATE_ONOFF && newState != STATE_ONOFF) {
@@ -646,6 +664,7 @@ void enforce_max_power_cap_from_lb(void) {
 void stateCookingHandler(Event event) {
     // --- Enforce current cap on entry (in case lb lowered it recently) ---
 		if (g_params.lb_cap_until_epoch && device_time >= g_params.lb_cap_until_epoch) {
+    DLOG(DC_FSM, "power cap expired, max %d", (int)DEFAULT_MAX_POWER_W);
     g_params.max_power_w = DEFAULT_MAX_POWER_W;
     g_params.lb_cap_until_epoch = 0;
 		}

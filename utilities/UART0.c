@@ -13,6 +13,8 @@ volatile bool gsm_data_received = false;
 volatile u8 gsm_at_exchange_busy = 0;
 volatile u16 gsm_mqtt_pub_seq = 0;
 volatile u8 gsm_mqtt_pub_ok = 0;
+/* 1.1.4 debug tap: NULL unless the AP enables debug mode (always NULL in the IAP). dir 0 = sent, 1 = received. */
+void (*gsm_dbg_hook)(const char *text, u8 dir) = 0;
 
 static char uart0_msg_stage[UART0_MSG_MAX];
 static u16 uart0_msg_stage_len = 0;
@@ -319,6 +321,10 @@ bool sendToGSMAndPrintResponse(HT_USART_TypeDef *thisUsart, const char* data, co
 	if (gsm_at_exchange_busy) {
 		return false;
 	}
+	responseBuffer[0] = '\0';
+	if (gsm_dbg_hook) {
+		gsm_dbg_hook(data, 0);
+	}
 	
 	while (*data) {
 			int guard = 10000;
@@ -356,13 +362,19 @@ bool sendToGSMAndPrintResponse(HT_USART_TypeDef *thisUsart, const char* data, co
     }
 
     while (UART0_getchar() != -1);
-		
+
+		if (gsm_dbg_hook) {
+			gsm_dbg_hook(responseBuffer, 1);
+		}
 		return (bool)responseFound;
 }
 
 void sendToGSM(const char* data){
 	   if (gsm_at_exchange_busy) {
 		   return;
+	   }
+	   if (gsm_dbg_hook) {
+		   gsm_dbg_hook(data, 0);
 	   }
 	   while (*data) {
 			 uint8_t ch;

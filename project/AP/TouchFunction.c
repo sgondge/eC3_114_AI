@@ -21,6 +21,7 @@
 #include "ht32_touchkey_conf.h"
 #include "ht32_touchkey_BSconf.h"
 #include "batVoltage.h"
+#include "dbg_log.h"
 #include "ht32f5xxxx_pwrcu.h"
 
 
@@ -670,6 +671,7 @@ void DeepSleepMode_Configuration(void)
 		RETARGET_Configuration();
 		UART0_Configuration();
 		USART1_Configuration();
+		DLOG(DC_SYS, "wake after %u s", (unsigned int)sleep_seconds);
 		LEDC_Configuration();
 		RTC_Configuration();
 		BFTM1_Configuration();  // Re-configure BFTM1 to ensure epoch timer continues

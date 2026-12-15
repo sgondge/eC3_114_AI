@@ -74,6 +74,8 @@ extern volatile u8 gsm_at_exchange_busy;
  * seq bumps once per +CMQTTPUB: 0,<code> line; ok = 1 if that latest line was 0,0 (PUBACK). */
 extern volatile u16 gsm_mqtt_pub_seq;
 extern volatile u8 gsm_mqtt_pub_ok;
+/* 1.1.4 debug tap, see UART0.c. */
+extern void (*gsm_dbg_hook)(const char *text, u8 dir);
 
 //-----------------------------------------------------------------------------
 void UART0_ClearRxBuffer(void);

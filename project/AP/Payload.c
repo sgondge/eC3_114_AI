@@ -1,4 +1,5 @@
 #include "Payload.h"
+#include "dbg_log.h"
 #include "UART0.h"
 #include <string.h>
 #include <stdlib.h>
@@ -69,16 +70,19 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
             continue;
         }
         if (!sendToGSMAndPrintResponse(HT_USART1, "usage-raw-data-topic-prod", "OK")) {
+            DLOGW(DC_MQTT, "topic not accepted, try %d", retry_count + 1);
             retry_count++;
             continue;
         }
         char command[30];
         snprintf(command, sizeof(command), "AT+CMQTTPAYLOAD=0,%d", payload_len);
         if (!sendToGSMAndPrintResponse(HT_USART1, command, ">")) {
+            DLOGW(DC_MQTT, "AT+CMQTTPAYLOAD no prompt, try %d", retry_count + 1);
             retry_count++;
             continue;
         }
         if (!sendToGSMAndPrintResponse(HT_USART1, payload, "OK")) {
+            DLOGW(DC_MQTT, "payload not accepted, try %d", retry_count + 1);
             retry_count++;
             continue;
         }
@@ -94,6 +98,10 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
             continue;
         }
         success = true;
+    }
+    if (!success) {
+        DLOGE(DC_MQTT, "pub %s not written (%d tries, conn %s)", pubKindName(payload), retry_count,
+              connStateName((int)currentConnState));
     }
     
     return success;
@@ -342,6 +350,7 @@ static bool network_step_is_attach_failure(NetworkInitStep step) {
 }
 
 static void network_radio_reset(void) {
+	DLOGW(DC_NET, "radio reset (CFUN 0/1), step %d", (int)network_init_step);
 	gsmCfun0Then1();
 	resetmodem = true;
 	mqtt_service_started = false;
@@ -349,6 +358,7 @@ static void network_radio_reset(void) {
 }
 
 static void network_attach_backoff(void) {
+	DLOGW(DC_NET, "attach backoff %d s", (int)NETWORK_INIT_ATTACH_BACKOFF_S);
 	network_init_retry = 0;
 	network_init_step_delay_s = NETWORK_INIT_ATTACH_BACKOFF_S;
 }
@@ -457,6 +467,7 @@ static bool network_run_init_step(void) {
 			/* Wait until SIM ICCID is readable, then pick APN by issuer prefix. */
 			char *iccid = geticcid();
 			if (iccid == NULL || iccid[0] == '\0') {
+				DLOGW(DC_NET, "ICCID not readable");
 				step_ok = false;
 				break;
 			}
@@ -465,6 +476,7 @@ static bool network_run_init_step(void) {
 			} else {
 				strlcpy0(gsm_selected_apn, GSM_APN_AERIS, sizeof(gsm_selected_apn));
 			}
+			DLOG(DC_NET, "ICCID %s, APN %s", iccid, gsm_selected_apn);
 			step_ok = true;
 			break;
 		}
@@ -481,6 +493,7 @@ static bool network_run_init_step(void) {
 			if (step_ok) {
 				globalPayload.GSMsignalStrength = rssi;
 			}
+			DLOG(DC_NET, "csq %u", (unsigned int)rssi);
 			break;
 		}
 
@@ -559,6 +572,12 @@ static bool network_run_init_step(void) {
 			}
 			if (ok && g_clbs_epoch_valid && g_clbs_epoch > 0) {
 				epoch_time = g_clbs_epoch;
+				DLOG(DC_NET, "epoch synced %lu (CLBS)", (unsigned long)g_clbs_epoch);
+			} else {
+				DLOGW(DC_NET, "CLBS epoch not received");
+			}
+			if (r.success && r.coordinates != NULL) {
+				DLOG(DC_NET, "location %s", r.coordinates);
 			}
 			step_ok = ok;
 			break;
@@ -591,6 +610,7 @@ void networkInitCheck(void) {
 	/* FPLMN list check on every network init (after ICCID). */
 	if (network_init_step == NET_STEP_FPLMN) {
 		GsmFplmnStatus fplmn = gsm_clear_fplmn();
+		DLOG(DC_NET, "FPLMN %s", (fplmn == GSM_FPLMN_CLEARED) ? "cleared, modem restarts" : "unchanged");
 		if (fplmn == GSM_FPLMN_CLEARED) {
 			/* gsm_clear_fplmn already did CFUN=0/1 after writing FPLMN. */
 			network_boot_quiet_done = false;
@@ -607,7 +627,9 @@ void networkInitCheck(void) {
 
 	if (network_run_init_step()) {
 		network_init_retry = 0;
+		DLOG(DC_NET, "step %d ok", (int)network_init_step);
 		if (network_init_step >= NET_STEP_CLBS) {
+			DLOG(DC_NET, "network ready");
 			network_radio_reset_count = 0;
 			networkInitRestart();
 			/* Network ready regardless of stove state; MQTT only if allowed. */
@@ -632,6 +654,7 @@ void networkInitCheck(void) {
 	}
 
 	network_init_retry++;
+	DLOGW(DC_NET, "step %d failed, try %d", (int)network_init_step, (int)network_init_retry);
 	{
 		/* One pass of CGATT?/CREG per sequence, then CFUN. Other steps keep 5 tries. */
 		uint8_t retry_max = network_step_is_attach_failure(network_init_step)
@@ -826,6 +849,7 @@ bool send24Hrs(void) {
 /** OTA "mr": mark meta due; sendPayload sends on next existing MQTT session (no new connect). */
 void metaForceRequest(void)
 {
+	DLOG(DC_CMD, "mr: meta due now");
 	meta_force_request = true;
 }
 
@@ -1400,6 +1424,9 @@ static uint32_t mqtt_connect_wait_devt = 0;
 ConnState currentConnState = DISCONNECTED;
 
 void enterConnState(ConnState state) {
+    if (currentConnState != state) {
+        DLOG(DC_MQTT, "conn %s -> %s", connStateName((int)currentConnState), connStateName((int)state));
+    }
     currentConnState = state;
     switch (state) {
         case NETWORK_INIT:
@@ -1414,6 +1441,7 @@ void enterConnState(ConnState state) {
 						mqtt_service_started = false;
 						isSubscribedTopic = false;
 						currentConnState = (currentState == STATE_FACTORY) ? DISCONNECTED : NETWORK_READY;
+						DLOGW(DC_MQTT, "connected but not allowed now, conn %s", connStateName((int)currentConnState));
 						break;
 					}
 					handleSyncLED(LED_STEADY, 'g');
@@ -1494,8 +1522,10 @@ void connect(void){
 
     isSubscribedTopic = false;
     nconn++;
+    DLOG(DC_MQTT, "connect #%u ka=%d ps=%d %s", (unsigned int)nconn, g_params.keep_alive_s,
+         g_params.persistent_flag, mqtt_service_started ? "(service up)" : "(full setup)");
     char accqCmd[64];
-    sprintf(accqCmd, "AT+CMQTTACCQ=0,\"%d\",1", Emulated_EEPROM_Read_Serial_ID());
+    sprintf(accqCmd, "AT+CMQTTACCQ=0,\"%u\",1", (unsigned int)Emulated_EEPROM_Read_Serial_ID());
 
     int ka = g_params.keep_alive_s;
     if (ka < 10)      ka = 10;
@@ -1602,6 +1632,7 @@ void freeErr(){
 
 void addErrC(long ts, uint8_t err){
 	    if (nerr >= MAX_ERRC) {
+	        DLOGW(DC_PWR, "error %d not queued, queue full (%d)", (int)err, (int)MAX_ERRC);
 	        return;
 	    }
 	    errC *tmp = (errC *)realloc(globalPayload.errC, (nerr + 1) * sizeof(errC));
@@ -1610,7 +1641,8 @@ void addErrC(long ts, uint8_t err){
     }
     globalPayload.errC = tmp;
     globalPayload.errC[nerr].ts = ts;
-    globalPayload.errC[nerr].err = err;		
+    globalPayload.errC[nerr].err = err;
+    DLOG(DC_PWR, "error %d queued ts=%ld (%u queued)", (int)err, ts, (unsigned int)(nerr + 1U));		
 //		my_fprintf(HT_USART1,"Added error: ts= %l, err= %d\n",ts, err);
     nerr++;
 }
@@ -1644,6 +1676,8 @@ static int cookPubResult(void) {
 }
 
 static void cookPublishStop(void) {
+    DLOGW(DC_COOK, "upload stopped, next try in %u s, %d stored", (unsigned int)COOK_UPLOAD_BACKOFF_S,
+          (int)Emulated_EEPROM_Read_Cooking_Session_Num());
     g_check_cook_publish = false;
     g_cook_chunk_size = 0;
     failed_send_count = 0;
@@ -1732,6 +1766,7 @@ void checkMQTTConnection(void) {
             GSMResponse q = GSMsendATCommand("AT+CMQTTCONNECT?");
             if (q.success && q.response != NULL &&
                 strstr(q.response, "tcp://") != NULL) {
+                DLOGW(DC_MQTT, "connect URC missed, session found by query");
                 enterConnState(CONNECTED);
             }
         }
@@ -1748,6 +1783,7 @@ void checkMQTTConnection(void) {
     const char *rxStr = rx_snap;
 
     if (strstr(rxStr, "+CMQTTCONNECT: 0,0") != NULL) {
+        DLOG(DC_MQTT, "broker accepted connect");
         enterConnState(CONNECTED);
         UART0_ClearRxBuffer();
         return;
@@ -1764,6 +1800,7 @@ void checkMQTTConnection(void) {
         while ((p = strstr(p, "+CMQTTCONNECT: 0,")) != NULL) {
             const char *code = p + 17; /* strlen("+CMQTTCONNECT: 0,") */
             if (code[0] >= '1' && code[0] <= '9') {
+                DLOGE(DC_MQTT, "connect refused, code %c%c", code[0], (code[1] >= '0' && code[1] <= '9') ? code[1] : ' ');
                 mqtt_service_started = false;
                 enterConnState(NETWORK_INIT);
                 UART0_ClearRxBuffer();
@@ -1827,12 +1864,14 @@ void storeFailedEraseRest(void){
 }
 
 void gracefulDisconnect(void){
+		DLOG(DC_MQTT, "disconnect");
 		sendToGSM("AT+CMQTTDISC=0");
 		isSubscribedTopic = false;
 		enterConnState(DISCONNECTED);
 }
 
 void mqttFullTeardown(void){
+		DLOG(DC_MQTT, "teardown (DISC/REL/STOP)");
 		sendToGSM("AT+CMQTTDISC=0");
 		sendToGSM("AT+CMQTTREL=0");
 		sendToGSM("AT+CMQTTSTOP");
@@ -1882,6 +1921,7 @@ void subscribeTopic(void) {
         sendToGSMAndPrintResponse(HT_UART0, serial_str, "OK");
 
         isSubscribedTopic = true;
+        DLOG(DC_MQTT, "subscribed to %s", serial_str);
     }
 }
 
@@ -1931,6 +1971,7 @@ void fwDownload(char data[]) {
         return;
     }
 
+    DLOG(DC_OTA, "download start");
     // Step 1: Delete existing firmware file if it exists
     const char *hex_name = "eCook3_OTA_TEST1.hex";
     const char *header   = "+FSLS: FILES:\r\n";
@@ -2005,10 +2046,18 @@ void fwDownload(char data[]) {
             rxBuf = (const char *)rxd_comm0.buffer;
             httpResp = strstr(rxBuf, "+HTTPACTION:");
         }
+        if (httpResp == NULL) {
+            DLOGW(DC_OTA, "http try %d: no +HTTPACTION in 30 s", retryCount + 1);
+        }
         if (httpResp) {
             int method, status, length;
             if (sscanf(httpResp, "+HTTPACTION: %d,%d,%d", &method, &status, &length) == 3) {
                 httpStatus = status;
+                if (status == 200) {
+                    DLOG(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
+                } else {
+                    DLOGW(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
+                }
                 if (status == 200) {
                     success = true;
 										fwUpdate.success = true;
@@ -2027,6 +2076,7 @@ void fwDownload(char data[]) {
     (void)httpStatus; /* reserved for future use (e.g. error reporting) */
 
     if (!success) {
+        DLOGE(DC_OTA, "download failed after %d tries, last status %d", retryCount, httpStatus);
         handleSyncLED(LED_OFF, 'b');        
         fileTriggered = false;
         updateTriggered = false;

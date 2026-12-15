@@ -11,6 +11,7 @@
 #include "EEPROM.h"
 #include "RTC.h"
 #include "GPTM0.h"
+#include "dbg_log.h"
 #include <stdio.h>
 #include <stdint.h>
 
@@ -376,6 +377,9 @@ static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeou
 
     /* Keep UART RX IRQ running so echo is not lost. Direct TX must not race TXC. */
     USART_IntConfig(HT_UART0, USART_INT_TXC, DISABLE);
+    if (gsm_dbg_hook) {
+        gsm_dbg_hook(command, 0);
+    }
     UART0_SEND_DATA(command, strlen(command));
     UART0_SEND_DATA("\r\n", 2);
 
@@ -401,11 +405,19 @@ static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeou
         }
         GPTM0_ProcessEvents();
     }
-    if (!result.success) {
+    if (!resp.success) {
         gsm_at_uart_ok_bftm = 0;
     }
+    if (gsm_dbg_hook) {
+        if (resp.response[0] != '\0') {
+            gsm_dbg_hook(resp.response, 1);
+        }
+        if (!resp.success) {
+            DLOGW(DC_GSM, "%s: no OK in %u ms", command, (unsigned int)timeout_ms);
+        }
+    }
     gsm_at_exchange_busy = 0;
-    return result;
+    return resp;
 }
 
 void gsmInvalidateAtProbeCache(void) {

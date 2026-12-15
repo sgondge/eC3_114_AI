@@ -15,6 +15,8 @@
 #include "Payload.h"
 #include "Utils.h"
 #include "RTC.h"
+#include "dbg_log.h"
+#include "FSM.h"
 
 // Define maximum number of arguments
 #define MAX_ARGS 12
@@ -57,6 +59,48 @@ static u8 index = 0;
 static u8 cafStep;
 static u8 cafTicks=0;
 bool isGSMbridge = false;
+bool g_debug_mode = false;
+
+static void debugGsmTap(const char *text, u8 dir) {
+	dlog_gsm(text, dir);
+}
+
+static const char *stateName(int s) {
+	static const char *const n[] = {"ONOFF", "IDLE", "COOKING", "ERROR", "FACTORY", "LOCK", "SYNC",
+	                                "PAYGO", "TIMER", "COUNTDOWN"};
+	return (s >= 0 && s < (int)(sizeof(n) / sizeof(n[0]))) ? n[s] : "?";
+}
+
+const char *connStateName(int c) {
+	static const char *const n[] = {"DISCONNECTED", "NETWORK_INIT", "NETWORK_READY", "CONNECTING",
+	                                "CONNECTED", "DISCONNECTING"};
+	return (c >= 0 && c < (int)(sizeof(n) / sizeof(n[0]))) ? n[c] : "?";
+}
+
+const char *fsmStateName(int s) {
+	return stateName(s);
+}
+
+/* 1.1.4 debug mode (REQ-17): RAM only, off after every MCU reset. CLI "dbg -1" / "dbg -0". */
+void debugModeSet(bool enable) {
+	if (enable && !g_debug_mode) {
+		g_debug_mode = TRUE;
+		gsm_dbg_hook = debugGsmTap;
+		DLOG(DC_SYS, "debug on, fw %s, sn %u, state %s, conn %s, stored %d",
+		     globalPayload.devID.FW ? globalPayload.devID.FW : "",
+		     (unsigned int)Emulated_EEPROM_Read_Serial_ID(), stateName((int)currentState),
+		     connStateName((int)currentConnState), (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+		DLOG(DC_SYS, "params ka=%d pm=%s cs=%s ncb=%d qos=%d mpi=%d",
+		     g_params.keep_alive_s, (g_params.payload_mode == PAYLOAD_ESSENTIAL) ? "essential" : "all",
+		     (g_params.conn_strategy == CONN_ALWAYS_ON) ? "always_on" :
+		     (g_params.conn_strategy == CONN_ONCE) ? "once" : "on_demand",
+		     g_params.num_cooking_blocks, g_params.mqtt_qos, g_params.meta_payload_interval_s);
+	} else if (!enable && g_debug_mode) {
+		DLOG(DC_SYS, "debug off");
+		g_debug_mode = FALSE;
+		gsm_dbg_hook = 0;
+	}
+}
 
 // Command tablec
 command_t command_table[] = {
@@ -1214,8 +1258,22 @@ int cli(HT_USART_TypeDef *thisUsart) {
                     isGSMbridge = false;
                     my_fprintf(thisUsart, "\nGSM bridge deactivated\n>");
                 }
+								else if (strncmp(input, "dbg", 3) == 0 && (input[3] == '\0' || input[3] == ' ')) {
+									/* 1.1.4 debug mode: "dbg -1" on, "dbg -0" off, "dbg" shows the state. */
+									if (strcmp(input, "dbg -1") == 0) {
+										my_fprintf(thisUsart, "\nDBG ON\n");
+										debugModeSet(TRUE);
+									} else if (strcmp(input, "dbg -0") == 0) {
+										debugModeSet(FALSE);
+										my_fprintf(thisUsart, "\nDBG OFF\n");
+									} else if (input[3] == '\0') {
+										my_fprintf(thisUsart, g_debug_mode ? "\nDBG ON\n" : "\nDBG OFF\n");
+									} else {
+										my_fprintf(thisUsart, "\nERROR: use dbg -1 or dbg -0\n");
+									}
+								}
 								else if (strcmp(input, "meta -s") == 0){
-									my_fprintf(thisUsart, "\n%d\n",Emulated_EEPROM_Read_Serial_ID());
+									my_fprintf(thisUsart, "\n%u\n",(unsigned int)Emulated_EEPROM_Read_Serial_ID());
 								}
 								else if (strcmp(input, "meta -i") == 0){
 									my_fprintf(thisUsart, "\n%s\n",globalPayload.devID.sid);

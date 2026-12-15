@@ -29,6 +29,8 @@
 #include "buzzer.h"//Li's change
 #include "TouchFunction.h" //Li's change
 #include "eCooker.h"
+#include "dbg_log.h"
+#include "cli.h"
 //-----------------------------------------------------------------------------
 #define GPTM0_TIMER_BASE            ((long long)SystemCoreClock * 1/1000)
 
@@ -157,6 +159,7 @@ void GPTM0_ProcessEvents(void)
 		Event event = getEventFromInput(queued_key);
 
 		if (event != EVENT_INVALID) {
+			DLOG(DC_FSM, "key %d in %s", (int)event, fsmStateName((int)currentState));
 			deviceInteraction();
 			(currentState == STATE_FACTORY) ? printf("EVENT:%d\n", event) : (int)0;
 			handleEvent(event);
