@@ -296,15 +296,25 @@ void writeBatLevel(float batV){
 	}
 }
 
+/* 1.1.4: one character per digit, up to 4: '0'-'9', 'E', 'r', 'b', '-'; anything else is blank.
+ * Used for the OTA backup failure "Er-b" (ota_backup.c). */
 void writeSevenSegAscii (char* segStr) {
-		//functionStatus = 152;
 	int i;
-	int j=0;
-	for (i=0; segStr[i];i++) {
-		if (isdigit(segStr[i])) {
-			LEDC_SetData (sevenSegComms[j++],NumberChar[segStr[i]-'0']);
+	for (i = 0; i < 4 && segStr[i]; i++) {
+		char c = segStr[i];
+		u8 seg = 0x00;
+		if (c >= '0' && c <= '9') {
+			seg = NumberChar[c - '0'];
+		} else if (c == 'E') {
+			seg = 0x79;
+		} else if (c == 'r') {
+			seg = 0x50;
+		} else if (c == 'b') {
+			seg = 0x7C;
+		} else if (c == '-') {
+			seg = 0x40;
 		}
-		if (j>3) break;
+		LEDC_SetData(sevenSegComms[i], seg);
 	}
 }
 void clearSevenSegDisplay(void) {

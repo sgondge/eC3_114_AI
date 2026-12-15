@@ -133,6 +133,9 @@ void strlcpy0(char *dst, const char *src, size_t dstsz);
 bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos);
 /** 1.1.4: fold the ICCID digits into the stored value used by "mid"; writes flash only when it changed. */
 void iccidFreezeUpdate(const char *iccid_digits);
+/** 1.1.4: true if the downloaded firmware file on the modem has a plausible size and ends with the
+ *  Intel HEX end-of-file record. Run before rebooting into the bootloader. */
+bool otaFileLooksComplete(void);
 void shutoff_func(void);
 void params_reset_to_defaults(void);
 #endif

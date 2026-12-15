@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <limits.h>
 #include "ota_commands.h"
+#include "ota_backup.h"
 #include "common/memory_utils.h"
 
 #define ERROR_STATE_THRESHOLD 500
@@ -178,13 +179,25 @@ void fileSwitch(void) {
     }
 		if(fwUpdate.success && fileTriggered && isGSM /* && (globalPayload.stat.BatV >= 3.2)*/){
 					const char *filenamePtr = findHexFilenameInFSLS();
-					if (filenamePtr) {
+					/* 1.1.4: never hand a truncated download to the bootloader (it erases the application first). */
+					bool fileOk = (bool)((filenamePtr != NULL) && otaFileLooksComplete());
+					/* 1.1.4: the bootloader also erases the stored cooking blocks. Reboot only with none stored or
+					 * with a verified encrypted backup on the modem (ota_backup.c). Otherwise flash stays as it is. */
+					bool backupOk = (bool)(fileOk && otaBackupBeforeUpdate());
+					if (backupOk) {
+							DLOG(DC_OTA, "file complete, blocks safe, reboot to IAP");
+							dlog_drain(30);
 							updateAnimationActive = false;  // Stop animation before reboot
 							clearSevenSegDisplay();
 							handleSyncLED(LED_OFF, 'b');
 							BOOT_MODE = BOOT_MODE_IAP;		// enter boot mode here
 							NVIC_SystemReset();           /* Trigger reset */
 					} else {
+							if (fileOk) {
+								DLOGE(DC_OTA, "backup not verified, update dropped, %d block(s) kept", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+							} else {
+								DLOGE(DC_OTA, "file check failed (%s), update dropped", filenamePtr ? "incomplete" : "not found");
+							}
 							updateAnimationActive = false;
 							fwUpdate.success = false;
 							fileTriggered = false;
@@ -192,10 +205,14 @@ void fileSwitch(void) {
 							update_bftm0 = 0;
 							file_bftm0 = 0;
 							handleSyncLED(LED_OFF, 'b');
-							buzz(3);
-							writeLineToSevenSeg();
-							BFTM0_Delay_ms(2000);
-							clearSevenSegDisplay();
+							if (fileOk) {
+								otaBackupFailUi();          /* "Er-b" blinking 5 s, three beeps */
+							} else {
+								buzz(3);
+								writeLineToSevenSeg();
+								BFTM0_Delay_ms(2000);
+								clearSevenSegDisplay();
+							}
 							return;
 					}
 		}
@@ -218,7 +235,19 @@ void fotaUpdate(void) {
 }
 
 void update(void){
-	if(updateAvailable && currentState==STATE_ONOFF){
+	/* 1.1.4: let the "fw" response get its +CMQTTPUB before the modem is reset (at most 65 s). */
+	if(updateAvailable && currentState==STATE_ONOFF && !mqttPubWaiting()){
+		/* 1.1.4: a cooking publish in flight finishes first. Stored sessions no longer hold the update:
+		 * they are backed up to the modem before the reboot (fileSwitch, ota_backup.c) and restored after it. */
+		if (cookPublishBusy()) {
+			static uint32_t wait_logged_ms = 0;
+			if (g_debug_mode && (wait_logged_ms == 0U || (bftm0_ct - wait_logged_ms) >= 60000U)) {
+				wait_logged_ms = bftm0_ct | 1U;
+				DLOG(DC_OTA, "fw waiting: publish pending");
+			}
+			return;
+		}
+		DLOG(DC_OTA, "fw start: modem reset (AT+CRESET)");
 		disableHdispSwitch();
 		clearSevenSegDisplay();
 		
@@ -406,6 +435,9 @@ int main() {
 				updateSwitch();
 				fileSwitch();
 				update();
+				if (!updateAvailable && !updateAnimationActive) {
+					otaBackupService();     /* 1.1.4: restore a pre-update backup once per boot, delete it when uploaded */
+				}
 				GPTM0_ProcessEvents();
 
 				if(updateAnimationActive && currentState == STATE_ONOFF){

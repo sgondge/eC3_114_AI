@@ -1,4 +1,5 @@
 #include "Payload.h"
+#include "ota_backup.h"
 #include "dbg_log.h"
 #include "UART0.h"
 #include <string.h>

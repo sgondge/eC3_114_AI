@@ -105,6 +105,41 @@ void iccidFreezeUpdate(const char *iccid_digits) {
     (void)Emulated_EEPROM_Write_RuntimeParams();
 }
 
+#define OTA_FILE_MIN_BYTES 20000u     /* an application image in Intel HEX is far larger than this */
+
+bool otaFileLooksComplete(void) {
+    char cmd[72];
+    uint32_t size;
+    uint8_t attempt;
+
+    for (attempt = 0; attempt < 3; attempt++) {
+        UART0_ClearRxBuffer();
+        (void)sendToGSMAndPrintResponse(HT_USART1, "AT+FSATTRI=eCook3_OTA_TEST1.hex", "OK");
+        {
+            /* size = the number right after "+FSATTRI: " (anything after it, such as a date, is ignored) */
+            const char *p;
+            rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;
+            p = strstr((const char *)rxd_comm0.buffer, "+FSATTRI:");
+            size = (p != NULL) ? (uint32_t)strtoul(p + 9, NULL, 10) : 0u;
+        }
+        if (size < OTA_FILE_MIN_BYTES) {
+            BFTM0_Delay_ms(300);
+            continue;
+        }
+        /* last 48 bytes of the file must contain the end-of-file record */
+        UART0_ClearRxBuffer();
+        snprintf(cmd, sizeof(cmd), "AT+CFTRANTX=\"C:/eCook3_OTA_TEST1.hex\",%lu,48,1", (unsigned long)(size - 48u));
+        sendToGSM(cmd);
+        BFTM0_Delay_ms(500);
+        rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;
+        if (strstr((const char *)rxd_comm0.buffer, ":00000001FF") != NULL) {
+            UART0_ClearRxBuffer();
+            return true;
+        }
+    }
+    UART0_ClearRxBuffer();
+    return false;
+}
 
 void params_reset_to_defaults(void) {
     const uint32_t keep_lo = g_params.iccid_fold_lo;
