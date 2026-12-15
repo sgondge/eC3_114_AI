@@ -165,6 +165,15 @@ static bool pu_apply_numCookBlock(cJSON* node, void* ctx, char* err, size_t err_
     return true;
 }
 
+/* 1.1.4: MQTT QoS for telemetry publishes */
+static bool pu_apply_qos(cJSON* node, void* ctx, char* err, size_t err_sz) {
+    int v;
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "qos must be int"); return false; }
+    if (v < 0 || v > 2)          { snprintf(err, err_sz, "qos must be 0..2"); return false; }
+    g_params.mqtt_qos = v;   ((PUContext*)ctx)->changes++;
+    return true;
+}
+
 static bool pu_apply_persistentFlag(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
     if (!json_get_int(node, &v)) {
@@ -238,6 +247,7 @@ static bool command_pu(int cid, cJSON* root, cJSON* data, char* err, size_t err_
 				{ "sendErrors",          pu_apply_sendErrors,          false },
 				{ "sendMeta",            pu_apply_sendMeta,            false },
 				{ "numCookBlock",            pu_apply_numCookBlock,            false },
+				{ "qos",                     pu_apply_qos,                     false },
 		};
 
     PUContext ctx = {0};
@@ -253,6 +263,11 @@ static bool command_pu(int cid, cJSON* root, cJSON* data, char* err, size_t err_
     if (ok && applied) {
         Emulated_EEPROM_Write_RuntimeParams();
     }
+    DLOG(DC_CMD, "pu now ka=%d ps=%d pm=%d cs=%d mpi=%d ncb=%d qos=%d send c/e/m=%d/%d/%d",
+         g_params.keep_alive_s, g_params.persistent_flag, (int)g_params.payload_mode,
+         (int)g_params.conn_strategy, g_params.meta_payload_interval_s, g_params.num_cooking_blocks,
+         g_params.mqtt_qos, (int)g_params.send_cooking_sessions, (int)g_params.send_error_payloads,
+         (int)g_params.send_meta_payloads);
     
     mqtt_send_action_response("pu", cid, (bool)(ok && applied), 1);
     return ok;
@@ -389,6 +404,26 @@ static bool command_rp(int cid, cJSON* root, cJSON* data, char* err, size_t err_
    return (bool)(status == SUCCESS);
 }
 
+// ---------- "qos": set the MQTT QoS of telemetry publishes (1.1.4) ----------
+// {"ty":"qos","cid":<n>,"qos":<0|1|2>}   (the value may also be sent as "data")
+// Response on resp/<serial>: cid, ok, sid and the full parameter set, where "qos" is the value in use.
+static bool command_qos(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
+    cJSON* node = json_get_opt(data, root, "qos");
+    int v = -1;
+    bool ok;
+    (void)err; (void)err_sz;
+    if (node == NULL) {
+        node = data;
+    }
+    ok = (bool)(node != NULL && json_get_int(node, &v) && v >= 0 && v <= 2);
+    if (ok && g_params.mqtt_qos != v) {
+        g_params.mqtt_qos = v;
+        Emulated_EEPROM_Write_RuntimeParams();
+    }
+    mqtt_send_action_response("qos", cid, ok, 1);
+    return ok;
+}
+
 bool fotaAvailable = false;
 
 static bool command_fota(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
@@ -435,6 +470,7 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data) {
 				{ "mr", command_mr },
 				{ "rd", command_rd },
 				{ "rp", command_rp },
+				{ "qos", command_qos },
         // add new commands here
     };
     for (size_t i = 0; i < sizeof(CMDS)/sizeof(CMDS[0]); i++) {

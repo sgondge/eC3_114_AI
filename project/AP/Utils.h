@@ -31,6 +31,8 @@ typedef struct {
 		 * different ICCID (SIM swap / changed SoftSIM). 0 = never read. Kept through "rd". */
 		uint32_t     iccid_fold_lo;
 		uint32_t     iccid_fold_hi;
+		/* 1.1.4: MQTT QoS of telemetry publishes (0, 1 or 2). Set by OTA "qos" or pu key "qos". */
+		int          mqtt_qos;
 } RuntimeParams;
 
 // ===== defaults =====
@@ -45,6 +47,7 @@ typedef struct {
 #define DEFAULT_LOAD_BALANCER_DURATION 60
 #define DEFAULT_PERSISTENT_FLAG 0
 #define DEFAULT_NUM_COOKING_BLOCK 2
+#define DEFAULT_MQTT_QOS 1
 
 
 typedef struct {

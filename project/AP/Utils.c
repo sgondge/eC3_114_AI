@@ -81,6 +81,7 @@ RuntimeParams g_params = {
 		.num_cooking_blocks					= DEFAULT_NUM_COOKING_BLOCK,
 		.iccid_fold_lo							= 0,
 		.iccid_fold_hi							= 0,
+		.mqtt_qos									= DEFAULT_MQTT_QOS,
 };
 
 void iccidFreezeUpdate(const char *iccid_digits) {
@@ -120,6 +121,7 @@ void params_reset_to_defaults(void) {
 				.lb_cap_until_epoch      		= 0,
 				.persistent_flag						=	DEFAULT_PERSISTENT_FLAG,
 				.num_cooking_blocks					= DEFAULT_NUM_COOKING_BLOCK,
+				.mqtt_qos										= DEFAULT_MQTT_QOS,
     };
     g_params = def;
     g_params.iccid_fold_lo = keep_lo;
@@ -243,7 +245,7 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
     uint32_t sid = Emulated_EEPROM_Read_Serial_ID();
     cJSON_AddNumberToObject(root, "sid", sid);
 
-    if (type && (strcmp(type, "pu") == 0 || strcmp(type, "rp") == 0)) {
+    if (type && (strcmp(type, "pu") == 0 || strcmp(type, "rp") == 0 || strcmp(type, "qos") == 0)) {
         // Parameter update or read params: always return all params
         cJSON *params = cJSON_CreateObject();
         if (!params) { cJSON_Delete(root); return false; }
@@ -263,6 +265,7 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
 								 g_params.send_meta_payloads ? 1 : 0);
 				cJSON_AddStringToObject(params, "CEM", cem);
 				cJSON_AddNumberToObject(params, "ncb", g_params.num_cooking_blocks);
+				cJSON_AddNumberToObject(params, "qos", g_params.mqtt_qos);
 
         cJSON_AddItemToObject(root, "params", params);
     }
