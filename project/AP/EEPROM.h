@@ -16,6 +16,10 @@
  * which put the last 38 slots inside that page, where they could be written but never erased.
  * COOK_SESSION_BASE_ADDR is unchanged. COOK_SESSION_MAX_COUNT becomes 1382 (was 1420). */
 #define COOK_SESSION_MAX_ADDR 0x0001FBFF
+/* 1.1.4: when the store is full the last slot holds an aggregate of every further session instead of
+ * being overwritten. Marked by this pan value; fields: onT = total seconds, offT = session count,
+ * pwr = average power in watts, Ag = sum of configured energy (Wh), Vg = sum of measured energy (Wh). */
+#define COOK_AGG_PAN 'A'
 #define COOK_SESSION_SIZE      20
 #define COOK_SESSION_MAX_COUNT ((COOK_SESSION_MAX_ADDR - COOK_SESSION_BASE_ADDR + 1 - COOK_SESSION_SIZE) / COOK_SESSION_SIZE + 1)
 
@@ -65,6 +69,9 @@ ErrStatus Emulated_EEPROM_Write_Cooking_Session_Num(int32_t cook_sess_count);
 int32_t Emulated_EEPROM_Read_Cooking_Session_Num(void);
 
 void intializeCookNum(void);
+bool Emulated_EEPROM_Cook_Store_Full(void);
+bool Emulated_EEPROM_Read_Last_Slot(CookSession *out);
+int32_t Emulated_EEPROM_Read_Cooking_Session_Num_Flash(void);
 ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void);
 ErrStatus Emulated_EEPROM_Delete_Cook_Sessions_Range(uint32_t start_index, uint32_t count);
 

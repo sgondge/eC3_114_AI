@@ -54,6 +54,12 @@ static void mqttSessionReset(void);
 /* One cook attempt: do not republish if OK is missing. */
 static bool publish_cook_once = false;
 static uint16_t g_cook_chunk_size = 0;
+/* 1.1.4: first flash index of the chunk in flight (upload is newest-first, so this is not 0),
+ * and a copy of the store-full aggregate if that is what was sent. */
+static uint16_t g_cook_chunk_start = 0;
+static bool g_sent_is_agg = false;
+static CookSession g_sent_agg;
+static uint16_t g_essential_sent_count = 0;
 extern uint32_t g_cook_publish_check_start_time;
 /* gsm_mqtt_pub_seq just before the cook AT+CMQTTPUB; any later +CMQTTPUB line is this publish's result. */
 static uint16_t cook_pub_seq = 0;
@@ -254,6 +260,33 @@ bool payloadTriggered = false;
 static uint32_t payload_bftm0 = 0;
 int payloadOffset=0;
 bool payloadSent = false;
+
+/* Drop a scheduled cook upload without counting a failed publish; it is armed again on connect. */
+static void payloadCancelPending(void) {
+    payloadTriggered = true;
+    payload_bftm0 = 0;
+    payloadSent = false;
+}
+
+/* 1.1.4 safe upload: cooking data is only ever uploaded while the stove is on (Idle, Cooking or
+ * Error), in every payload mode and connection strategy. Nothing new starts once it heads for OFF. */
+static bool cookUploadStateOk(void) {
+    /* 1.1.4: stored sessions wait while a pre-update backup may still have to be restored (ota_backup.c). */
+    return (bool)((currentState == STATE_IDLE || currentState == STATE_COOKING || currentState == STATE_ERROR) &&
+                  !otaRestoreHold());
+}
+
+/* Called by enterState() on entering STATE_ONOFF: a chunk queued by payloadDelay() but not yet
+ * written to the modem is dropped (its sessions stay in flash). A publish already written keeps
+ * going; its result is handled as usual and its handler tears the link down afterwards. */
+void cookUploadStoveOff(void) {
+    if (!payloadTriggered && payload_bftm0 > 0) {
+        DLOG(DC_COOK, "stove off: queued upload cancelled, %d stay stored",
+             (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+        payloadCancelPending();
+    }
+}
+
 																										
 unsigned long last_rtc_minute = 0;
 unsigned long last_rtc_6hrs = 0;
@@ -462,6 +495,83 @@ static uint64_t errMid(const errC *e, uint8_t n) {
 	return h;
 }
 
+static bool cookRecordValid(const CookSession *r) {
+	return (bool)(r->pan == 'L' || r->pan == 'R' || r->pan == COOK_AGG_PAN);
+}
+
+static uint32_t cookSecs(long onT, long offT) {
+	uint32_t span = (offT > onT) ? (uint32_t)(offT - onT) : 0U;
+	return (span > MAX_SESSION_DURATION_SEC) ? MAX_SESSION_DURATION_SEC : span;
+}
+
+/* Totals of one stored record, whether it is a normal session or the aggregate. */
+static void cookRecordTotals(const CookSession *r, uint32_t *count, uint32_t *secs, double *sum_w, double *pwrC_wh, double *pg_wh) {
+	if (r->pan == COOK_AGG_PAN) {
+		*count = (uint32_t)r->offT;
+		*secs = (uint32_t)r->onT;
+		*sum_w = (double)r->pwr * (double)(uint32_t)r->offT;
+		*pwrC_wh = (double)r->Ag;
+		*pg_wh = (double)r->Vg;
+	} else {
+		uint16_t idx = (r->pwr <= 10U) ? r->pwr : 0U;
+		double w = (double)POWER_LEVEL[eCooker.numberOfPlates - 1][idx];
+		double cap = (eCooker.numberOfPlates == SINGLE_STOVE) ? 3200.0 : 3300.0;
+		uint32_t s = cookSecs(r->onT, r->offT);
+		double e = ((double)s * w) / 3600.0;
+		*count = 1U;
+		*secs = s;
+		*sum_w = w;
+		*pwrC_wh = (e > cap) ? cap : e;
+		*pg_wh = ((double)r->Ag * (double)r->Vg * (double)s) / 3600.0;
+	}
+}
+
+void cookStoreFullFold(char pan, long onT, long offT, uint16_t pwr_level, float Ag, float Vg) {
+	CookSession last;
+	CookSession add;
+	uint32_t c1, s1, c2, s2, count;
+	double w1, e1, p1, w2, e2, p2;
+
+	if (!Emulated_EEPROM_Read_Last_Slot(&last)) {
+		/* last slot holds a deleted record: reuse it for this session as it is */
+		DLOG(DC_COOK, "full: last slot free, stored %c there", pan);
+		(void)Emulated_EEPROM_Overwrite_Last_Cook_Session(pan, onT, offT, pwr_level, Ag, Vg);
+		return;
+	}
+	add.pan = pan; add.onT = onT; add.offT = offT; add.pwr = pwr_level; add.Ag = Ag; add.Vg = Vg; add.PwrC = 0.0f;
+	cookRecordTotals(&last, &c1, &s1, &w1, &e1, &p1);
+	cookRecordTotals(&add, &c2, &s2, &w2, &e2, &p2);
+	count = c1 + c2;
+	if (count == 0U) {
+		return;
+	}
+	if (Emulated_EEPROM_Overwrite_Last_Cook_Session(COOK_AGG_PAN, (long)(s1 + s2), (long)count,
+		(uint16_t)((w1 + w2) / (double)count), (float)(e1 + e2), (float)(p1 + p2)) != SUCCESS) {
+		DLOGE(DC_COOK, "full: fold of %c failed (flash write)", pan);
+		return;
+	}
+	DLOG(DC_COOK, "full: %c %ld-%ld folded into agg count=%u secs=%u", pan, onT, offT,
+	     (unsigned int)count, (unsigned int)(s1 + s2));
+}
+
+/* The aggregate grew while its publish was waiting for the ack: keep only what was not in the payload. */
+static bool cookAggKeepRemainder(void) {
+	CookSession cur = Emulated_EEPROM_Read_Cook_Session(g_cook_chunk_start);
+	uint32_t count;
+	double sum_w;
+	if (cur.pan != COOK_AGG_PAN || (uint32_t)cur.offT <= (uint32_t)g_sent_agg.offT) {
+		return false;
+	}
+	count = (uint32_t)cur.offT - (uint32_t)g_sent_agg.offT;
+	DLOG(DC_COOK, "agg acked, %u folded during the wait kept", (unsigned int)count);
+	sum_w = ((double)cur.pwr * (double)(uint32_t)cur.offT) - ((double)g_sent_agg.pwr * (double)(uint32_t)g_sent_agg.offT);
+	if (sum_w < 0.0) {
+		sum_w = 0.0;
+	}
+	(void)Emulated_EEPROM_Overwrite_Last_Cook_Session(COOK_AGG_PAN,
+		(long)((uint32_t)cur.onT - (uint32_t)g_sent_agg.onT), (long)count,
+		(uint16_t)(sum_w / (double)count), cur.Ag - g_sent_agg.Ag, cur.Vg - g_sent_agg.Vg);
+	return true;
 }
 
 /* Stove-off AT that main.c skipped while a cook publish was in flight. */
@@ -920,16 +1030,30 @@ void payloadSend(void){
 					}
 					if (!payloadTriggered && payload_bftm0 > 0) { 
             if ((bftm0_ct >= payload_bftm0 + 3000)) {
+							if (aux_pub_kind != AUX_PUB_NONE) {
+								return; /* meta/error/response still waiting for its +CMQTTPUB */
+							}
+							if (!cookUploadStateOk()) {
+								/* 1.1.4: stove off (or not Idle/Cooking/Error): nothing is published; data stays. */
+								payloadCancelPending();
+								cookUploadIdleOff((g_params.conn_strategy != CONN_ALWAYS_ON) ? TRUE : FALSE);
+								return;
+							}
+							if (currentConnState != CONNECTED) {
+								/* 1.1.4: no MQTT session; sessions stay in flash for the next connection. */
+								payloadCancelPending();
+								return;
+							}
 							payloadTriggered = true;
-							if(payloadOffset>=Emulated_EEPROM_Read_Cooking_Session_Num()){
-							int32_t left;
+							if(Emulated_EEPROM_Read_Cooking_Session_Num() <= 0){
+							int32_t remaining;
 							payloadOffset=0;
 							if (failpub > 0) {
 								storeFailedEraseRest();
 							}
-							left = Emulated_EEPROM_Read_Cooking_Session_Num();
+							remaining = Emulated_EEPROM_Read_Cooking_Session_Num();
 							payloadState = PAYLOAD_IDLE;
-							if (left <= 0) {
+							if (remaining <= 0) {
 								payloadSent = false;
 								cookUploadIdleOff(true);
 							}
@@ -938,7 +1062,11 @@ void payloadSend(void){
 							else{
 								sendCookingSessionsChunk(payloadOffset);
 								if (!g_check_cook_publish) {
-									cookPublishFailed();
+									if (currentConnState == CONNECTED) {
+										cookPublishFailed(COOK_FAIL_NOT_WRITTEN);
+									} else {
+										payloadCancelPending();   /* session found lost: not a publish failure */
+									}
 								}
 							}
             }
@@ -1350,23 +1478,40 @@ bool sendCookingSessionsAggregated(void){
 
     int included_count = 0;
 
+    g_essential_sent_count = (uint16_t)((count > 0) ? count : 0);
     for (int i = 0; i < count; i++) {
         CookSession s = Emulated_EEPROM_Read_Cook_Session(i);
 
-        unsigned int pwr_w = POWER_LEVEL[eCooker.numberOfPlates - 1][s.pwr];
-        uint32_t session_secs = clamped_session_secs(s.onT, s.offT);
-        double session_pwrC_Wh = ((double)session_secs * (double)pwr_w) / 3600.0;
-
-        if (session_pwrC_Wh > (eCooker.numberOfPlates == SINGLE_STOVE ? 3200 : 3300)) {
+        if (s.pan == COOK_AGG_PAN) {
+            /* store-full aggregate record: add its totals as they are */
+            uint32_t c, secs; double w, e, p;
+            cookRecordTotals(&s, &c, &secs, &w, &e, &p);
+            sum_secs += (uint64_t)secs;
+            sum_pwr_w += w;
+            sum_pwrC_Wh += e;
+            PgWh_total += p;
+            agg_mid = fnv1a64_le(agg_mid, cookAggMid(&s), 8);
+            included_count += (int)c;
             continue;
         }
 
-        sum_secs    += (uint64_t)session_secs;
-        sum_pwr_w   += (double)pwr_w;
-        sum_pwrC_Wh += session_pwrC_Wh;
-        PgWh_total  += ((double)s.Ag * (double)s.Vg * (double)session_secs) / 3600.0;
-
-        included_count++;
+        /* 1.1.4 fix: every stored session is counted, as in the "Cook" chunk path. Before, s.pwr indexed
+         * POWER_LEVEL unchecked (a level above 10 read unrelated flash as watts) and a session whose
+         * energy came out above the cap was skipped, yet the ack still erased it: count 2 of 17 stored.
+         * cookRecordTotals() guards the level and clamps the energy to the cap instead of dropping it. */
+        if (!cookRecordValid(&s)) {
+            continue;
+        }
+        {
+            uint32_t c, secs; double w, e, p;
+            cookRecordTotals(&s, &c, &secs, &w, &e, &p);
+            sum_secs    += (uint64_t)secs;
+            sum_pwr_w   += w;
+            sum_pwrC_Wh += e;
+            PgWh_total  += p;
+            agg_mid = fnv1a64_le(agg_mid, cookSessionMid(&s, (uint16_t)w), 8);
+            included_count += (int)c;
+        }
     }
 
     double avg_pwr_w = (included_count > 0) ? (sum_pwr_w / (double)included_count) : 0.0;
@@ -1388,10 +1533,22 @@ bool sendCookingSessionsAggregated(void){
         return false;
     }
 
+    /* 1.1.4 safe upload: if the newest record is the store-full aggregate, keep a copy so that sessions
+     * folded into it while this publish waits are not erased with it. */
+    g_sent_is_agg = false;
+    if (count > 0) {
+        CookSession last = Emulated_EEPROM_Read_Cook_Session(count - 1);
+        if (last.pan == COOK_AGG_PAN) {
+            g_sent_agg = last;
+            g_sent_is_agg = true;
+            g_cook_chunk_start = (uint16_t)(count - 1);
+        }
+    }
     MQTT_CheckPublishCook();
     if (!publishCookMQTT(payload, written)) {
         g_check_cook_publish = false;
         g_cook_chunk_size = 0;
+        g_sent_is_agg = false;
         return false;
     }
 
@@ -1399,60 +1556,132 @@ bool sendCookingSessionsAggregated(void){
 }
 
 
+/* 1.1.4: upload is newest-first (LIFO). The chunk is the last num_cooking_blocks records in flash,
+ * listed newest to oldest. If the newest record is the store-full aggregate it is sent alone in the
+ * essential ("CookAgg") format, after which normal chunks continue. "offset" is no longer used. */
 void sendCookingSessionsChunk(int offset) {
     // Build payload without heap allocations to avoid allocator hardfaults.
+    (void)offset;
+    if (aux_pub_kind != AUX_PUB_NONE) {
+        return;
+    }
     UART0_reset_tx_buffer(true);
     int totalSessions = Emulated_EEPROM_Read_Cooking_Session_Num();
-		if (offset >= totalSessions) return;
+		if (totalSessions <= 0) return;
 
-    int chunkSize = (totalSessions - offset >= g_params.num_cooking_blocks)
-                        ? g_params.num_cooking_blocks
-                        : (totalSessions - offset);
-
-    char buf[1024];
-    int written = snprintf(buf, sizeof(buf),
-        "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"Cook\":[",
-        Emulated_EEPROM_Read_Serial_ID(),
-        globalPayload.devID.FW ? globalPayload.devID.FW : "",
-        (unsigned long)getEpochTimeRTC());
-    if (written <= 0 || written >= (int)sizeof(buf)) return;
-
-    for (int i = 0; i < chunkSize; i++) {
-        CookSession s = Emulated_EEPROM_Read_Cook_Session(offset + i);
-
-        uint32_t session_secs = clamped_session_secs(s.onT, s.offT);
-
-        double Pg = ((double)s.Ag * (double)s.Vg * (double)session_secs) / 3600.0;
-
-        float pwr_wh = ((float)session_secs *
-                        POWER_LEVEL[eCooker.numberOfPlates - 1][s.pwr]) / 3600.0f;
-        float max_pwr_wh = (eCooker.numberOfPlates == SINGLE_STOVE) ? 3200.0f : 3300.0f;
-        if (pwr_wh > max_pwr_wh) {
-            pwr_wh = max_pwr_wh;
+    /* A record that is not a session or the aggregate (erased or damaged slot, for example after a
+     * power cut during a flash update) cannot be published: drop it so the upload cannot stall on it. */
+    CookSession newest = Emulated_EEPROM_Read_Cook_Session(totalSessions - 1);
+    for (int guard = 0; guard < 64 && !cookRecordValid(&newest); guard++) {
+        if (Emulated_EEPROM_Delete_Cook_Sessions_Range((uint32_t)(totalSessions - 1), 1) != SUCCESS) {
+            return;
         }
-        
-        int remain = (int)sizeof(buf) - written;
-        if (remain <= 0) return;
+        totalSessions--;
+        if (totalSessions <= 0) {
+            g_cook_chunk_size = 0;
+            return;
+        }
+        newest = Emulated_EEPROM_Read_Cook_Session(totalSessions - 1);
+    }
+    if (!cookRecordValid(&newest)) return;
 
-        int n = snprintf(buf + written, remain,
-            "{\"pan\":\"%c\",\"onT\":%ld,\"offT\":%ld,\"pwr\":%u,\"pwrC\":%.2f,\"Pg\":%.2f}%s",
-            s.pan,
-            s.onT,
-            s.offT,
-            POWER_LEVEL[eCooker.numberOfPlates - 1][s.pwr],
-            pwr_wh,
-            Pg,
-            (i < chunkSize - 1) ? "," : "");
-        if (n <= 0 || n >= remain) return;
-        written += n;
+    int chunkSize = (totalSessions >= g_params.num_cooking_blocks)
+                        ? g_params.num_cooking_blocks
+                        : totalSessions;
+    if (chunkSize < 1) {
+        chunkSize = 1;
+    }
+    /* Only the run of normal sessions at the newest end goes into one "Cook" message. */
+    for (int k = 1; k < chunkSize; k++) {
+        CookSession r = Emulated_EEPROM_Read_Cook_Session(totalSessions - 1 - k);
+        if (!cookRecordValid(&r) || r.pan == COOK_AGG_PAN) {
+            chunkSize = k;
+            break;
+        }
+    }
+    int start = totalSessions - chunkSize;
+    char buf[1024];
+    int written;
+
+    if (newest.pan == COOK_AGG_PAN) {
+        chunkSize = 1;
+        start = totalSessions - 1;
+        written = snprintf(buf, sizeof(buf),
+            "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"mid\":\"%llu\","
+            "\"CookAgg\":{\"count\":%lu,\"avgPwrW\":%.2f,\"totalSecs\":%lu,\"pwrC\":%.2f,\"PgWh\":%.2f}}",
+            Emulated_EEPROM_Read_Serial_ID(),
+            globalPayload.devID.FW ? globalPayload.devID.FW : "",
+            (unsigned long)getEpochTimeRTC(),
+            (unsigned long long)cookAggMid(&newest),
+            (unsigned long)newest.offT,
+            (double)newest.pwr,
+            (unsigned long)newest.onT,
+            (double)newest.Ag,
+            (double)newest.Vg);
+        if (written <= 0 || written >= (int)sizeof(buf)) return;
+        g_sent_agg = newest;
+        g_sent_is_agg = true;
+    } else {
+        g_sent_is_agg = false;
+
+        /* mid of the chunk: each session's mid, 8 bytes each, newest first (the order in "Cook"). */
+        uint64_t chunk_mid = FNV1A64_SEED;
+        for (int i = chunkSize - 1; i >= 0; i--) {
+            CookSession s = Emulated_EEPROM_Read_Cook_Session(start + i);
+            uint16_t idx = (s.pwr <= 10U) ? s.pwr : 0U;
+            chunk_mid = fnv1a64_le(chunk_mid,
+                cookSessionMid(&s, POWER_LEVEL[eCooker.numberOfPlates - 1][idx]), 8);
+        }
+
+        written = snprintf(buf, sizeof(buf),
+            "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"mid\":\"%llu\",\"Cook\":[",
+            Emulated_EEPROM_Read_Serial_ID(),
+            globalPayload.devID.FW ? globalPayload.devID.FW : "",
+            (unsigned long)getEpochTimeRTC(),
+            (unsigned long long)chunk_mid);
+        if (written <= 0 || written >= (int)sizeof(buf)) return;
+
+        for (int i = chunkSize - 1; i >= 0; i--) {
+            CookSession s = Emulated_EEPROM_Read_Cook_Session(start + i);
+            uint16_t idx = (s.pwr <= 10U) ? s.pwr : 0U;
+
+            uint32_t session_secs = clamped_session_secs(s.onT, s.offT);
+
+            double Pg = ((double)s.Ag * (double)s.Vg * (double)session_secs) / 3600.0;
+
+            float pwr_wh = ((float)session_secs *
+                            POWER_LEVEL[eCooker.numberOfPlates - 1][idx]) / 3600.0f;
+            float max_pwr_wh = (eCooker.numberOfPlates == SINGLE_STOVE) ? 3200.0f : 3300.0f;
+            if (pwr_wh > max_pwr_wh) {
+                pwr_wh = max_pwr_wh;
+            }
+
+            int remain = (int)sizeof(buf) - written;
+            if (remain <= 0) return;
+
+            int n = snprintf(buf + written, remain,
+                "{\"pan\":\"%c\",\"onT\":%ld,\"offT\":%ld,\"pwr\":%u,\"pwrC\":%.2f,\"Pg\":%.2f}%s",
+                s.pan,
+                s.onT,
+                s.offT,
+                POWER_LEVEL[eCooker.numberOfPlates - 1][idx],
+                pwr_wh,
+                Pg,
+                (i > 0) ? "," : "");
+            if (n <= 0 || n >= remain) return;
+            written += n;
+        }
+
+        if (written + 2 >= (int)sizeof(buf)) return;
+        buf[written++] = ']';
+        buf[written++] = '}';
+        buf[written] = '\0';
     }
 
-    if (written + 2 >= (int)sizeof(buf)) return;
-    buf[written++] = ']';
-    buf[written++] = '}';
-    buf[written] = '\0';
-
+    g_cook_chunk_start = (uint16_t)start;
     g_cook_chunk_size = (uint16_t)chunkSize;
+    DLOG(DC_COOK, "upload %s #%d..#%d (%d) of %d", g_sent_is_agg ? "agg" : "chunk", start,
+         start + chunkSize - 1, chunkSize, totalSessions);
     MQTT_CheckPublishCook();
     if (!publishCookMQTT(buf, written)) {
         g_check_cook_publish = false;
@@ -1559,8 +1788,10 @@ void sendPayload(void){
 		case CONN_ALWAYS_ON:
 		case CONN_ON_DEMAND:
 				if (g_params.send_cooking_sessions &&
-					 (g_params.payload_mode == PAYLOAD_ALL	? Emulated_EEPROM_Read_Cooking_Session_Num() >= g_params.num_cooking_blocks : (currentState == STATE_ONOFF && Emulated_EEPROM_Read_Cooking_Session_Num()>0 )) &&
-						!payloadSent && currentConnState == CONNECTED) {
+					 Emulated_EEPROM_Read_Cooking_Session_Num() >= g_params.num_cooking_blocks &&
+					 /* 1.1.4: any payload mode uploads only while the stove is on (Idle / Cooking / Error) */
+					 cookUploadStateOk() && !cook_upload_stopped &&
+						!payloadSent && !mqttPubWaiting() && currentConnState == CONNECTED) {
 						payloadSent = true;
 						switch(g_params.payload_mode)
 						{
@@ -1955,6 +2186,12 @@ static void cookPublishFailed(uint8_t why) {
         cookPublishStop();
         return;
     }
+    if (!cookUploadStateOk()) {
+        /* 1.1.4: stove off: no retry now; the records stay for the next stove-on connection. */
+        payloadCancelPending();
+        cookUploadIdleOff((g_params.conn_strategy != CONN_ALWAYS_ON) ? TRUE : FALSE);
+        return;
+    }
     if (g_params.payload_mode == PAYLOAD_ALL) {
         payloadDelay();
     } else if (g_params.payload_mode == PAYLOAD_ESSENTIAL) {
@@ -2011,10 +2248,12 @@ static void cookPublishAcked(void) {
             cookPublishStop();
             return;
         }
+        g_sent_is_agg = false;
         g_cook_chunk_size = 0;
         g_check_cook_publish = false;
-        left = Emulated_EEPROM_Read_Cooking_Session_Num();
-        if (left > payloadOffset) {
+        remaining = Emulated_EEPROM_Read_Cooking_Session_Num();
+        DLOG(DC_COOK, "acked %u record(s) from #%u, left %d", (unsigned int)n, (unsigned int)g_cook_chunk_start, (int)remaining);
+        if (remaining > 0 && cookUploadStateOk()) {
             payloadDelay();
         } else {
             payloadOffset = 0;
@@ -2022,12 +2261,27 @@ static void cookPublishAcked(void) {
             payloadTriggered = true;
             payload_bftm0 = 0;
             payloadState = PAYLOAD_IDLE;
-            if (left <= 0) {
-                cookUploadIdleOff(true);
-            }
+            cookUploadIdleOff(true);
         }
     } else if (g_params.payload_mode == PAYLOAD_ESSENTIAL) {
-        Emulated_EEPROM_Erase_All_Cook_Sessions();
+        /* 1.1.4 safe upload: erase exactly the records the aggregate covered. Sessions stored while it
+         * was waiting are kept, and so is anything folded into the store-full aggregate meanwhile.
+         * Never a blind full erase. */
+        uint16_t n = g_essential_sent_count;
+        int32_t now = Emulated_EEPROM_Read_Cooking_Session_Num();
+        if (n == 0U || now < (int32_t)n) {
+            DLOGE(DC_COOK, "essential acked but store changed (%d < %u): nothing erased", (int)now, (unsigned int)n);
+        } else if (g_sent_is_agg && now == (int32_t)n && cookAggKeepRemainder()) {
+            if (n > 1U) {
+                (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, (uint32_t)(n - 1U));
+            }
+            DLOG(DC_COOK, "essential acked, %u covered erased, aggregate remainder kept", (unsigned int)(n - 1U));
+        } else {
+            DLOG(DC_COOK, "essential acked, deleting %u covered of %d", (unsigned int)n, (int)now);
+            (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, n);
+        }
+        g_sent_is_agg = false;
+        g_essential_sent_count = 0;
         g_check_cook_publish = false;
         g_cook_chunk_size = 0;
         payloadSent = false;

@@ -85,6 +85,8 @@ void connect(void);
 bool sendCookingSessions(void);
 void gracefulDisconnect(void);
 void mqttFullTeardown(void);
+/** 1.1.4: enterState(STATE_ONOFF) calls this; drops a queued (not yet written) cooking upload. */
+void cookUploadStoveOff(void);
 void connCheck(void);
 void connDelay(uint32_t delay);
 void sendToGSM(const char* data);
@@ -121,6 +123,8 @@ void metaForceRequest(void);
 extern bool g_check_cook_publish;
 /** True from cook chunk scheduling until its +CMQTTPUB result is handled and flash is updated. */
 bool cookPublishBusy(void);
+/** 1.1.4: store full. Fold this session into the aggregate kept in the last slot (nothing is overwritten). */
+void cookStoreFullFold(char pan, long onT, long offT, uint16_t pwr_level, float Ag, float Vg);
 /* 1.1.4: every payload type is confirmed by its own +CMQTTPUB line, one publish in flight at a time. */
 #define AUX_PUB_NONE  0
 #define AUX_PUB_META  1

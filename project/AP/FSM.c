@@ -172,9 +172,9 @@ void closeSession(CookingSession* session) {
             cook_done = true;
             if (session->offTime > session->onTime) {
                 int32_t sess_count = Emulated_EEPROM_Read_Cooking_Session_Num();
-                if (sess_count >= (int32_t)COOK_SESSION_MAX_COUNT) {
-                    // Flash full: overwrite the last slot without incrementing
-                    Emulated_EEPROM_Overwrite_Last_Cook_Session(
+                if (Emulated_EEPROM_Cook_Store_Full()) {
+                    // 1.1.4: flash full. Fold into the aggregate in the last slot; no session is overwritten.
+                    cookStoreFullFold(
                         session->pan,
                         session->onTime,
                         session->offTime,
@@ -432,6 +432,8 @@ void enterState(State newState) {
     }
 
     if (newState == STATE_ONOFF) {
+        /* 1.1.4 safe upload: no cooking data goes out once the stove heads for OFF. */
+        cookUploadStoveOff();
 
 				/* Run every iteration so FOTA runs in STATE_ONOFF even when ecConfig is false */
 				fotaUpdate();

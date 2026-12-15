@@ -45,7 +45,6 @@
 
 
 
-static unsigned long last_event_off_payload_devt = 0;
 static uint32_t last_bftm0_ct_i2c_mains;
 static uint32_t last_bftm0_ct_err;
 static uint32_t last_bftm0_ct_ecConfig;
@@ -477,31 +476,12 @@ int main() {
 						}
 						else
 						{
-								if (Emulated_EEPROM_Read_Cooking_Session_Num() > 0)
-								{
-									switch(g_params.payload_mode)
-									{
-										case PAYLOAD_ALL:
-											/* Don't restart send cycle while waiting for MQTT publish ack - prevents duplicate payloads */
-											if (!g_check_cook_publish) {
-												unsigned long elapsed = (last_event_off_payload_devt > 0) ? (device_time - last_event_off_payload_devt) : EVENT_OFF_PAYLOAD_DEBOUNCE_S;
-												if (elapsed >= EVENT_OFF_PAYLOAD_DEBOUNCE_S) {
-													last_event_off_payload_devt = device_time;
-													payloadDelay();
-												}
-											}
-											break;
-										case PAYLOAD_ESSENTIAL:
-											if (!g_check_cook_publish) {
-												(void)sendCookingSessionsAggregated();
-											}
-											break;
-									}
+								/* 1.1.4 safe upload: no cooking upload is started at power-off, in any payload mode
+								 * or connection strategy. Stored sessions wait for the next time the stove is on and
+								 * connected. A publish already written finishes; its result handler tears down. */
+								if (!mqttPubWaiting()) {
+									mqttFullTeardown();
 								}
-							else
-							{
-								mqttFullTeardown();
-							}
 						}
 					/* If a cook upload was queued, Payload.c sends CSCLK when it finishes. */
 					if (!cookPublishBusy()) {
