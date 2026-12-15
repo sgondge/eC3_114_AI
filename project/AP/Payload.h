@@ -121,6 +121,17 @@ void metaForceRequest(void);
 extern bool g_check_cook_publish;
 /** True from cook chunk scheduling until its +CMQTTPUB result is handled and flash is updated. */
 bool cookPublishBusy(void);
+/* 1.1.4: every payload type is confirmed by its own +CMQTTPUB line, one publish in flight at a time. */
+#define AUX_PUB_NONE  0
+#define AUX_PUB_META  1
+#define AUX_PUB_ERR   2
+#define AUX_PUB_OTHER 3   /* command response: nothing to mark, but it owns the next +CMQTTPUB line */
+/** Call right after AT+CMQTTPUB was written. seq_before = gsm_mqtt_pub_seq read just before that write. */
+void mqttAuxPubBegin(uint8_t kind, uint16_t seq_before);
+/** True while any publish (cook, meta, error, response) is waiting for its +CMQTTPUB result. */
+bool mqttPubWaiting(void);
+/** Query AT+CMQTTCONNECT?; false when the modem has no MQTT session (state then moves to NETWORK_READY). */
+bool mqttSessionCheck(void);
 extern unsigned long send_last_rtc_meta;
 extern const u16 POWER_LEVEL[2][11];
 #endif

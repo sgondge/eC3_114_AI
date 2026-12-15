@@ -79,9 +79,35 @@ RuntimeParams g_params = {
 		.lb_cap_until_epoch      		= 0,
 		.persistent_flag						=	DEFAULT_PERSISTENT_FLAG,
 		.num_cooking_blocks					= DEFAULT_NUM_COOKING_BLOCK,
+		.iccid_fold_lo							= 0,
+		.iccid_fold_hi							= 0,
 };
 
+void iccidFreezeUpdate(const char *iccid_digits) {
+    uint64_t fold = 0;
+    uint32_t lo, hi;
+    if (iccid_digits == NULL) {
+        return;
+    }
+    /* All digits, uint64 wrap-around. Do not change: old and new firmware "mid" values would diverge. */
+    while (*iccid_digits >= '0' && *iccid_digits <= '9') {
+        fold = (fold * 10ULL) + (uint64_t)(*iccid_digits - '0');
+        iccid_digits++;
+    }
+    lo = (uint32_t)(fold & 0xFFFFFFFFULL);
+    hi = (uint32_t)(fold >> 32);
+    if (fold == 0ULL || (lo == g_params.iccid_fold_lo && hi == g_params.iccid_fold_hi)) {
+        return;
+    }
+    g_params.iccid_fold_lo = lo;
+    g_params.iccid_fold_hi = hi;
+    (void)Emulated_EEPROM_Write_RuntimeParams();
+}
+
+
 void params_reset_to_defaults(void) {
+    const uint32_t keep_lo = g_params.iccid_fold_lo;
+    const uint32_t keep_hi = g_params.iccid_fold_hi;
     const RuntimeParams def = {
         .keep_alive_s               = DEFAULT_KEEP_ALIVE_S,
         .payload_mode               = DEFAULT_PAYLOAD_MODE,
@@ -96,6 +122,8 @@ void params_reset_to_defaults(void) {
 				.num_cooking_blocks					= DEFAULT_NUM_COOKING_BLOCK,
     };
     g_params = def;
+    g_params.iccid_fold_lo = keep_lo;
+    g_params.iccid_fold_hi = keep_hi;
 }
 
 void strlcpy0(char *dst, const char *src, size_t dstsz) {
@@ -250,19 +278,47 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
 
     char cmd[64];
     bool ok_all = true;
+    uint16_t seq_before;
 
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, "AT", "OK");
+    /* 1.1.4: one publish in flight at a time, and a response cannot be delivered without MQTT. */
+    if (currentConnState != CONNECTED || mqttPubWaiting()) {
+        free(payload);
+        return false;
+    }
 
-    snprintf(cmd, sizeof(cmd), "AT+CMQTTTOPIC=0,%zu", topic_len);
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, cmd, ">");
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, topic, "OK");
+    /* Topic and payload can be set again safely, so retry them: a reply that arrives later than
+     * sendToGSMAndPrintResponse() waits looks like a failure. The publish itself is written once. */
+    for (uint8_t attempt = 0; attempt < 3; attempt++) {
+        UART0_ClearRxBuffer();
+        ok_all = true;
+        ok_all &= sendToGSMAndPrintResponse(HT_USART1, "AT", "OK");
 
-    snprintf(cmd, sizeof(cmd), "AT+CMQTTPAYLOAD=0,%zu", payload_len);
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, cmd, ">");
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, payload, "OK");
+        snprintf(cmd, sizeof(cmd), "AT+CMQTTTOPIC=0,%zu", topic_len);
+        if (!sendToGSMAndPrintResponse(HT_USART1, cmd, ">")) {
+            /* ERROR to AT+CMQTTTOPIC: no MQTT session on the modem, do not repeat into it. */
+            ok_all = false;
+            if (!mqttSessionCheck()) {
+                break;
+            }
+            continue;
+        }
+        ok_all &= sendToGSMAndPrintResponse(HT_USART1, topic, "OK");
 
-    snprintf(cmd, sizeof(cmd), "AT+CMQTTPUB=0,%d,60", qos);
-    ok_all &= sendToGSMAndPrintResponse(HT_USART1, cmd, "OK");
+        snprintf(cmd, sizeof(cmd), "AT+CMQTTPAYLOAD=0,%zu", payload_len);
+        ok_all &= sendToGSMAndPrintResponse(HT_USART1, cmd, ">");
+        ok_all &= sendToGSMAndPrintResponse(HT_USART1, payload, "OK");
+        if (ok_all) {
+            break;
+        }
+    }
+
+    if (ok_all) {
+        /* Written once, never repeated. The result is the +CMQTTPUB line, tracked in Payload.c. */
+        snprintf(cmd, sizeof(cmd), "AT+CMQTTPUB=0,%d,60", qos);
+        seq_before = gsm_mqtt_pub_seq;
+        (void)sendToGSMAndPrintResponse(HT_USART1, cmd, "OK");
+        mqttAuxPubBegin(AUX_PUB_OTHER, seq_before);
+    }
 
     free(payload);
     UART0_ClearRxBuffer();

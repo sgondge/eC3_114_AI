@@ -240,12 +240,13 @@ void process_uart_json_messages(void) {
     int messages_processed = 0;
 
     /* Commands stay queued in the UART0 message ring; dispatching would send AT commands during the cook ACK wait. */
-    if (g_check_cook_publish) {
+    if (mqttPubWaiting()) {
         return;
     }
 
     char json_buf[MAX_JSON_SIZE];
-    while (messages_processed < MAX_JSON_MESSAGES_PER_LOOP &&
+    /* 1.1.4: a command response is itself a publish, so stop after one until its +CMQTTPUB arrives. */
+    while (messages_processed < MAX_JSON_MESSAGES_PER_LOOP && !mqttPubWaiting() &&
            UART0_MsgPop(json_buf, sizeof(json_buf)) > 0) {
 
         cJSON *root = cJSON_Parse(json_buf);
@@ -449,7 +450,7 @@ int main() {
 				
 				if( EVENT_ON_STATUS == true )
 				{
-					if (!g_check_cook_publish &&
+					if (!mqttPubWaiting() &&
 					    currentConnState != CONNECTING && currentConnState != NETWORK_INIT) {
 						sendToGSMAndPrintResponse(HT_USART1, "AT", "OK");
 					}
@@ -574,7 +575,7 @@ int main() {
 						}
 					}
 					
-					if(!g_check_cook_publish && !__init_sync_time__ && currentState != STATE_FACTORY &&
+					if(!mqttPubWaiting() && !__init_sync_time__ && currentState != STATE_FACTORY &&
 					   (currentConnState == NETWORK_READY || currentConnState == CONNECTED) &&
 					   device_time%5 == 0 && device_time != last_devt_epoch_sync){
 						last_devt_epoch_sync = device_time;
@@ -610,7 +611,7 @@ int main() {
 				}				
 
 /*************************** ICCID code *****************************************/				
-				if(!g_check_cook_publish && !__init_iccid__ && currentState != STATE_FACTORY && currentConnState != CONNECTING && currentConnState != NETWORK_INIT && isGSMpoweredUp() && device_time%5 == 0 && device_time != last_devt_iccid){
+				if(!mqttPubWaiting() && !__init_iccid__ && currentState != STATE_FACTORY && currentConnState != CONNECTING && currentConnState != NETWORK_INIT && isGSMpoweredUp() && device_time%5 == 0 && device_time != last_devt_iccid){
 					last_devt_iccid = device_time;
 					iccid = geticcid();
 					if(iccid == NULL){
@@ -626,6 +627,7 @@ int main() {
 							if(are_all_digits(temp)){
 								__init_iccid__ = true;
 								globalPayload.devID.sid = temp;
+								iccidFreezeUpdate(temp);
 							}
 							
 							else{
@@ -638,7 +640,7 @@ int main() {
 /************************************************************************************************/				
 				
 				//THIS IS THE CODE FOR THE GPS LOCATION
-				if(!g_check_cook_publish && !clbs.success && currentState != STATE_FACTORY && currentConnState == CONNECTED && isGSMpoweredUp() && device_time%5 == 0 && device_time != last_devt_clbs && __init_iccid__){
+				if(!mqttPubWaiting() && !clbs.success && currentState != STATE_FACTORY && currentConnState == CONNECTED && isGSMpoweredUp() && device_time%5 == 0 && device_time != last_devt_clbs && __init_iccid__){
 					last_devt_clbs = device_time;
 					clbs = extractCoordinatesFromCLBS();
 					if (clbs.success && clbs.coordinates != NULL) {

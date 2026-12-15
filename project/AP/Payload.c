@@ -42,8 +42,14 @@
 extern uint16_t failpub;
 void storeFailedEraseRest(void);
 void MQTT_CheckPublishCook(void);
-static void cookPublishFailed(void);
+/* 1.1.4 safe upload: why a cook publish is not confirmed. */
+#define COOK_FAIL_NOT_WRITTEN  0U   /* AT+CMQTTPUB never written: no result line can follow */
+#define COOK_FAIL_ERROR        1U   /* our own +CMQTTPUB: 0,<err>, or PUBACK without a live session */
+#define COOK_FAIL_UNKNOWN      2U   /* no result, or more than one result line: outcome unknown */
+static void cookPublishFailed(uint8_t why);
 static void cookPublishAcked(void);
+static bool cookUploadStateOk(void);
+static void mqttSessionReset(void);
 
 /* One cook attempt: do not republish if OK is missing. */
 static bool publish_cook_once = false;
@@ -52,10 +58,104 @@ extern uint32_t g_cook_publish_check_start_time;
 /* gsm_mqtt_pub_seq just before the cook AT+CMQTTPUB; any later +CMQTTPUB line is this publish's result. */
 static uint16_t cook_pub_seq = 0;
 
+/* ---- 1.1.4: every payload type is marked sent only on its own +CMQTTPUB result ----
+ * Only one publish is in flight at a time (cook chunk, or one "aux" publish: meta, error, command
+ * response), so the next +CMQTTPUB line always belongs to the publish that is waiting. */
+#define AUX_PUB_TIMEOUT_S   65U     /* the modem's own publish timer is 60 s */
+#define PUB_RETRY_FIRST_S   5UL
+#define PUB_RETRY_SECOND_S  60UL
+#define PUB_RETRY_MAX_S     600UL
+#ifndef MAX_ERRC
+#define MAX_ERRC 8
+#endif
+static uint8_t aux_pub_kind = AUX_PUB_NONE;
+static uint16_t aux_pub_seq = 0;
+static unsigned long aux_pub_devt = 0;
+/* gsm_mqtt_pub_seq read just before the last AT+CMQTTPUB was written. */
+static uint16_t pub_seq_mark = 0;
+/* Meta: wait between attempts (grows after a failed publish), and counters as sent. */
+static unsigned long last_meta_attempt_devt = 0;
+static unsigned long meta_retry_s = PUB_RETRY_FIRST_S;
+static bool meta_attempt_done = false;
+static uint32_t meta_snap_nconn = 0;
+static uint16_t meta_snap_ntimer = 0;
+static uint16_t meta_snap_nlock = 0;
+static uint32_t meta_snap_stvcnt = 0;
+/* 1.1.4 mid: a meta report is frozen at its first attempt (ts and counters) and kept until its
+ * +CMQTTPUB: 0,0, so a resend after a lost PUBACK has the same content and the same "mid". */
+static bool meta_frozen = false;
+static unsigned long meta_frozen_ts = 0;
+/* Errors: how many queued entries the publish in flight carries, and its retry wait. */
+static uint8_t err_sent_n = 0;
+/* 1.1.4 mid: entries in the error payload not yet acked; a resend carries exactly these (same "mid"). */
+static uint8_t err_batch_n = 0;
+static unsigned long err_retry_s = 0;
+static unsigned long err_last_attempt_devt = 0;
+
 /* After MAX_RETRY_PUBLISH_RESP misses, leave the head in flash and wait before trying again. */
 #define COOK_UPLOAD_BACKOFF_S 600UL
 static bool cook_upload_stopped = false;
 static unsigned long cook_upload_stop_devt = 0;
+
+/* 1.1.4: the modem's MQTT session can end without the firmware noticing (+CMQTTCONNLOST lost in a
+ * drained reply, or never reported). The modem then answers AT+CMQTTTOPIC with ERROR. */
+static void mqttSessionLost(void) {
+    DLOGW(DC_MQTT, "session lost, conn %s", connStateName((int)currentConnState));
+    mqtt_service_started = false;
+    isSubscribedTopic = false;
+    if (currentConnState == CONNECTED) {
+        enterConnState(NETWORK_READY);
+        if (mqttConnectAllowed()) {
+            connDelay(5);   /* stove on: reconnect; stove off: wait for the next stove-on */
+        }
+    }
+}
+
+/* Ask the modem whether the MQTT session is up. False only when the modem says it is not
+ * (no "tcp://" in the reply, or ERROR); no reply at all is not taken as a lost session. */
+bool mqttSessionCheck(void) {
+    GSMResponse q = GSMsendATCommand("AT+CMQTTCONNECT?");
+    if (q.response != NULL && strstr(q.response, "tcp://") != NULL) {
+        return true;
+    }
+    if (q.success || (q.response != NULL && strstr(q.response, "ERROR") != NULL)) {
+        mqttSessionLost();
+        return false;
+    }
+    return true;
+}
+
+/* Debug log helpers: what a payload is, its "mid", and when its AT+CMQTTPUB went out. */
+static uint32_t pub_t0_ms = 0;
+static const char *pubKindName(const char *payload) {
+    if (strstr(payload, "\"CookAgg\"") != NULL) return "agg";
+    if (strstr(payload, "\"Cook\"") != NULL) return "cook";
+    if (strstr(payload, "\"errC\"") != NULL) return "err";
+    if (strstr(payload, "\"stat\"") != NULL) return "meta";
+    if (strstr(payload, "\"cid\"") != NULL) return "resp";
+    return "other";
+}
+static const char *auxKindName(uint8_t kind) {
+    return (kind == AUX_PUB_META) ? "meta" : (kind == AUX_PUB_ERR) ? "err" : "resp";
+}
+static void dlogPub(const char *payload, int len, int qos, int attempt) {
+    char mid[21];
+    const char *m;
+    uint8_t i = 0;
+    if (!g_debug_mode) {
+        return;
+    }
+    m = strstr(payload, "\"mid\":\"");
+    if (m != NULL) {
+        m += 7;
+        while (i < sizeof(mid) - 1U && m[i] >= '0' && m[i] <= '9') {
+            mid[i] = m[i];
+            i++;
+        }
+    }
+    mid[i] = '\0';
+    DLOG(DC_MQTT, "pub %s len=%d mid=%s qos=%d try=%d", pubKindName(payload), len, i ? mid : "-", qos, attempt);
+}
 
 static bool publishMQTTWithRetry(const char* payload, int payload_len) {
     int retry_count = 0;
@@ -64,8 +164,16 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
     bool cook = publish_cook_once;
     
     while (retry_count < max_tries && !success) {
+        if (currentConnState != CONNECTED) {
+            break;
+        }
         UART0_ClearRxBuffer();
         if (!sendToGSMAndPrintResponse(HT_USART1, "AT+CMQTTTOPIC=0,25", ">")) {
+            DLOGW(DC_MQTT, "AT+CMQTTTOPIC no prompt, try %d", retry_count + 1);
+            /* ERROR here means no MQTT session on the modem: do not repeat into it. */
+            if (!mqttSessionCheck()) {
+                break;
+            }
             retry_count++;
             continue;
         }
@@ -86,16 +194,28 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
             retry_count++;
             continue;
         }
+        pub_seq_mark = gsm_mqtt_pub_seq;
         if (cook) {
-            cook_pub_seq = gsm_mqtt_pub_seq;
+            cook_pub_seq = pub_seq_mark;
         }
-        if (!sendToGSMAndPrintResponse(HT_USART1, "AT+CMQTTPUB=0,1,60", "OK")) {
-            if (cook) {
-                /* The publish command was written. Wait for +CMQTTPUB rather than sending it again. */
-                return true;
+        /* The publish command is written once and never repeated, whatever the payload type.
+         * "OK" only means the modem accepted the command; the result is the +CMQTTPUB line. */
+        {
+            /* 1.1.4: QoS is a runtime parameter (default 1). */
+            char pubcmd[24];
+            int qos = g_params.mqtt_qos;
+            if (qos < 0 || qos > 2) {
+                qos = DEFAULT_MQTT_QOS;
             }
-            retry_count++;
-            continue;
+            /* 1.1.4 safe upload: cooking data is erased on its +CMQTTPUB result, which only means the
+             * broker has it at QoS 1 or 2 (at QoS 0 it only means the modem took it). */
+            if (cook && qos < 1) {
+                qos = 1;
+            }
+            snprintf(pubcmd, sizeof(pubcmd), "AT+CMQTTPUB=0,%d,60", qos);
+            dlogPub(payload, payload_len, qos, retry_count + 1);
+            pub_t0_ms = bftm0_ct;
+            (void)sendToGSMAndPrintResponse(HT_USART1, pubcmd, "OK");
         }
         success = true;
     }
@@ -181,7 +301,6 @@ bool resetmodem = false;
 
 /* Set by OTA "mr" to force an immediate meta send (does not wait for interval). */
 static bool meta_force_request = false;
-static unsigned long last_meta_attempt_devt = 0;
 
 static bool metaIntervalElapsed(void)
 {
@@ -228,6 +347,7 @@ void factoryConnHold(void)
 	isSubscribedTopic = false;
 	payloadTriggered = true;
 	meta_force_request = false;
+	aux_pub_kind = AUX_PUB_NONE;
 	networkInitRestart();
 	enterConnState(DISCONNECTED);
 }
@@ -247,9 +367,101 @@ void payloadDelay(void){
 	payload_bftm0 = bftm0_ct;
 }
 
-/* A cook chunk is queued or waiting for +CMQTTPUB. No other publish/AT may run. */
+/* A cook chunk is queued, or any publish is waiting for +CMQTTPUB. No other publish/AT may run. */
 bool cookPublishBusy(void){
-	return (bool)(g_check_cook_publish || (!payloadTriggered && payload_bftm0 > 0));
+	return (bool)(g_check_cook_publish || aux_pub_kind != AUX_PUB_NONE ||
+								(!payloadTriggered && payload_bftm0 > 0));
+}
+
+bool mqttPubWaiting(void){
+	return (bool)(g_check_cook_publish || aux_pub_kind != AUX_PUB_NONE);
+}
+
+void mqttAuxPubBegin(uint8_t kind, uint16_t seq_before){
+	aux_pub_seq = seq_before;
+	aux_pub_devt = device_time;
+	aux_pub_kind = kind;
+}
+
+static bool metaAttemptAllowed(void){
+	return (bool)(last_meta_attempt_devt == 0UL ||
+								(device_time - last_meta_attempt_devt) >= meta_retry_s);
+}
+
+static bool errAttemptAllowed(void){
+	return (bool)(err_retry_s == 0UL ||
+								(device_time - err_last_attempt_devt) >= err_retry_s);
+}
+
+/* ---- 1.1.4 message id: FNV-1a 64-bit, fields fed little-endian in a fixed order. Never reorder. ---- */
+#define FNV1A64_SEED  0xCBF29CE484222325ULL
+#define FNV1A64_PRIME 0x100000001B3ULL
+
+static uint64_t fnv1a64_le(uint64_t h, uint64_t value, uint8_t nbytes) {
+	uint8_t i;
+	for (i = 0; i < nbytes; i++) {
+		h ^= (uint64_t)((uint8_t)(value >> (8U * i)));
+		h *= FNV1A64_PRIME;
+	}
+	return h;
+}
+
+/* Every mid starts with: serial u32, stored ICCID fold u64 (0 if never read). */
+static uint64_t midDeviceSeed(void) {
+	uint64_t h = FNV1A64_SEED;
+	uint64_t iccid_fold = ((uint64_t)g_params.iccid_fold_hi << 32) | (uint64_t)g_params.iccid_fold_lo;
+	h = fnv1a64_le(h, (uint64_t)Emulated_EEPROM_Read_Serial_ID(), 4);
+	h = fnv1a64_le(h, iccid_fold, 8);
+	return h;
+}
+
+/* serial u32, stored ICCID fold u64 (0 if never read), onT u32, offT u32, power in watts u16, pan u8. */
+static uint64_t cookSessionMid(const CookSession *s, uint16_t pwr_watts) {
+	uint64_t h = midDeviceSeed();
+	h = fnv1a64_le(h, (uint64_t)(uint32_t)s->onT, 4);
+	h = fnv1a64_le(h, (uint64_t)(uint32_t)s->offT, 4);
+	h = fnv1a64_le(h, (uint64_t)pwr_watts, 2);
+	h = fnv1a64_le(h, (uint64_t)(uint8_t)s->pan, 1);
+	return h;
+}
+
+/* mid of a store-full aggregate record: the session formula on its fields, plus both energy sums. */
+static uint64_t cookAggMid(const CookSession *a) {
+	uint64_t h = cookSessionMid(a, a->pwr);
+	uint32_t w;
+	memcpy(&w, &a->Ag, sizeof(w)); h = fnv1a64_le(h, (uint64_t)w, 4);
+	memcpy(&w, &a->Vg, sizeof(w)); h = fnv1a64_le(h, (uint64_t)w, 4);
+	return h;
+}
+
+/* Meta: serial, ICCID fold, 'M' u8, ts u32, nconn u32, ntimer u16, nlock u16, stvcnt u32
+ * (the values printed in "ts", "STL" = nconnXntimerXnlock and "stvcnt"). BatV/loc/sid are not included. */
+#define MID_TAG_META 0x4DU   /* 'M' */
+#define MID_TAG_ERR  0x45U   /* 'E' */
+static uint64_t metaMid(uint32_t ts, uint32_t c_conn, uint16_t c_timer, uint16_t c_lock, uint32_t c_stv) {
+	uint64_t h = midDeviceSeed();
+	h = fnv1a64_le(h, (uint64_t)MID_TAG_META, 1);
+	h = fnv1a64_le(h, (uint64_t)ts, 4);
+	h = fnv1a64_le(h, (uint64_t)c_conn, 4);
+	h = fnv1a64_le(h, (uint64_t)c_timer, 2);
+	h = fnv1a64_le(h, (uint64_t)c_lock, 2);
+	h = fnv1a64_le(h, (uint64_t)c_stv, 4);
+	return h;
+}
+
+/* Errors: serial, ICCID fold, 'E' u8, entry count u8, then per entry in payload order ts u32, err u8. */
+static uint64_t errMid(const errC *e, uint8_t n) {
+	uint64_t h = midDeviceSeed();
+	uint8_t i;
+	h = fnv1a64_le(h, (uint64_t)MID_TAG_ERR, 1);
+	h = fnv1a64_le(h, (uint64_t)n, 1);
+	for (i = 0; i < n; i++) {
+		h = fnv1a64_le(h, (uint64_t)(uint32_t)e[i].ts, 4);
+		h = fnv1a64_le(h, (uint64_t)(uint8_t)e[i].err, 1);
+	}
+	return h;
+}
+
 }
 
 /* Stove-off AT that main.c skipped while a cook publish was in flight. */
@@ -777,10 +989,15 @@ void updatePayload(void) {
     }
 }
 
+/* Returns true when the meta publish was started. It is marked sent only on its +CMQTTPUB result. */
 bool send24Hrs(void) {
 	const unsigned long MIN_VALID_EPOCH = 1735689600UL; // Jan 1, 2025 00:00:00 UTC
 	const unsigned long MAX_VALID_EPOCH = 4102444800UL; // Jan 1, 2100 00:00:00 UTC
 	unsigned long ts;
+
+	if (mqttPubWaiting()) {
+		return false;
+	}
 
 	/* Prefer CLBS-synced epoch; otherwise send with device_time (seconds since boot). */
 	if (__init_sync_time__ &&
@@ -789,6 +1006,21 @@ bool send24Hrs(void) {
 	} else {
 		ts = device_time;
 	}
+
+	/* 1.1.4 mid: freeze this report at its first attempt; a resend keeps ts and counters. */
+	if (!meta_frozen) {
+		meta_frozen = true;
+		meta_frozen_ts = ts;
+		meta_snap_nconn = nconn;
+		meta_snap_ntimer = ntimer;
+		meta_snap_nlock = nlock;
+		meta_snap_stvcnt = globalPayload.stat.stvcnt;
+		DLOG(DC_MQTT, "meta new ts=%lu STL=%uX%uX%u stvcnt=%u", ts, (unsigned int)meta_snap_nconn,
+		     (unsigned int)meta_snap_ntimer, (unsigned int)meta_snap_nlock, (unsigned int)meta_snap_stvcnt);
+	} else {
+		DLOG(DC_MQTT, "meta resend ts=%lu (same mid)", meta_frozen_ts);
+	}
+	ts = meta_frozen_ts;
 
 		UART0_reset_tx_buffer(true);
 		char batvStr[16];
@@ -808,14 +1040,14 @@ bool send24Hrs(void) {
 				batvStr[sizeof(batvStr)-1] = '\0';
     }
 		
-		snprintf(stlStr, sizeof(stlStr), "%dX%dX%d", nconn, ntimer, nlock);
-    snprintf(stvcntStr, sizeof(stvcntStr), "%d", globalPayload.stat.stvcnt);
+		snprintf(stlStr, sizeof(stlStr), "%uX%dX%d", (unsigned int)meta_snap_nconn, meta_snap_ntimer, meta_snap_nlock);
+    snprintf(stvcntStr, sizeof(stvcntStr), "%u", (unsigned int)meta_snap_stvcnt);
 
     // Build JSON without heap allocation (heap corruption was causing hardfaults)
     char payload[512];
     int written = snprintf(payload, sizeof(payload),
         "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\",\"pt\":\"%u\",\"mc\":\"%u\",\"sid\":\"%s\",\"loc\":\"%s\"},"
-        "\"ts\":%lu,"
+        "\"ts\":%lu,\"mid\":\"%llu\","
         "\"stat\":{\"BatV\":\"%s\",\"STL\":\"%s\",\"stvcnt\":\"%s\"}}",
         (unsigned int)globalPayload.devID.sn,
         globalPayload.devID.FW ? globalPayload.devID.FW : "",
@@ -824,6 +1056,8 @@ bool send24Hrs(void) {
         globalPayload.devID.sid ? globalPayload.devID.sid : "",
         globalPayload.devID.loc ? globalPayload.devID.loc : "",
         ts,
+        (unsigned long long)metaMid((uint32_t)ts, (uint32_t)meta_snap_nconn, (uint16_t)meta_snap_ntimer,
+                                    (uint16_t)meta_snap_nlock, (uint32_t)meta_snap_stvcnt),
         batvStr,
         stlStr,
         stvcntStr);
@@ -832,17 +1066,14 @@ bool send24Hrs(void) {
     }
 	
     sendToGSMAndPrintResponse(HT_USART1, "AT", "OK");
-    
-    if (!publishMQTTWithRetry(payload, written)) {
-        return false; // Abort if all retries fail
-    }
-    
-    Deepsleep_Start_Flag = sendToGSMAndPrintResponse(HT_USART1, "AT+CSCLK=2", "OK");
 
-    nconn = 0;
-    ntimer = 0;
-    nlock = 0;
-    globalPayload.stat.stvcnt = 0;
+    if (!publishMQTTWithRetry(payload, written)) {
+        return false; // publish command could not be written
+    }
+
+    /* 1.1.4: not marked sent here. auxPubCheck() marks it, subtracts the frozen counters and sends
+     * AT+CSCLK=2 when +CMQTTPUB: 0,0 arrives; counts added meanwhile go into the next report. */
+    mqttAuxPubBegin(AUX_PUB_META, pub_seq_mark);
 		return true;
 }
 
@@ -1102,6 +1333,11 @@ bool sendCookingSessions(void){
 
 
 bool sendCookingSessionsAggregated(void){
+    uint64_t agg_mid = FNV1A64_SEED;
+
+    if (aux_pub_kind != AUX_PUB_NONE) {
+        return false;
+    }
     UART0_reset_tx_buffer(true);
     UART0_ClearRxBuffer();
     (void)union_seconds_all_sessions(); // retained call; result not used but kept for parity
@@ -1137,11 +1373,12 @@ bool sendCookingSessionsAggregated(void){
 
     char payload[256];
     int written = snprintf(payload, sizeof(payload),
-        "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,"
+        "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"mid\":\"%llu\","
         "\"CookAgg\":{\"count\":%d,\"avgPwrW\":%.2f,\"totalSecs\":%llu,\"pwrC\":%.2f,\"PgWh\":%.2f}}",
         Emulated_EEPROM_Read_Serial_ID(),
         globalPayload.devID.FW ? globalPayload.devID.FW : "",
         (unsigned long)getEpochTimeRTC(),
+        (unsigned long long)agg_mid,
         included_count,
         avg_pwr_w,
         (unsigned long long)sum_secs,
@@ -1228,46 +1465,60 @@ void sendCookingSessionsChunk(int offset) {
 
 //*******************************************************************************************************************************
 
+/* Returns true when the error publish was started. The queued errors are removed only when its
+ * +CMQTTPUB: 0,0 arrives (auxPubCheck); on a failed publish they stay queued and are sent again. */
 bool sendMultipleErrorPayload(void) {
+    errC local[MAX_ERRC];
+    size_t local_nerr;
+    uint32_t serial;
+
+    if (mqttPubWaiting()) {
+        return false;
+    }
 	  UART0_reset_tx_buffer(true);
 	  __disable_irq();
     if (globalPayload.errC == NULL || nerr == 0) {
         __enable_irq();
         return false;
     }
-		uint32_t serial = Emulated_EEPROM_Read_Serial_ID();
-    // Take exclusive ownership: detach the array so addErrC() cannot realloc it
-    size_t local_nerr = nerr;
-    errC *err_ptr = globalPayload.errC;
-    globalPayload.errC = NULL;
-    nerr = 0;
+    local_nerr = (nerr > MAX_ERRC) ? MAX_ERRC : nerr;
+    /* 1.1.4 mid: a resend after a failed or unconfirmed publish carries the same entries. */
+    if (err_batch_n != 0U && err_batch_n <= local_nerr) {
+        local_nerr = err_batch_n;
+        DLOG(DC_MQTT, "errors resend n=%u (same mid)", (unsigned int)local_nerr);
+    } else {
+        err_batch_n = (uint8_t)local_nerr;
+        DLOG(DC_MQTT, "errors new n=%u", (unsigned int)local_nerr);
+    }
+    memcpy(local, globalPayload.errC, local_nerr * sizeof(errC));
     __enable_irq();
-		
-    bool result = false;
+		serial = Emulated_EEPROM_Read_Serial_ID();
+
     char payload[768];
     int written = snprintf(payload, sizeof(payload),
-        "{\"devID\":{\"sn\":\"%u\"},\"errC\":[",
-        (unsigned int)serial);
+        "{\"devID\":{\"sn\":\"%u\"},\"mid\":\"%llu\",\"errC\":[",
+        (unsigned int)serial,
+        (unsigned long long)errMid(local, (uint8_t)local_nerr));
     if (written <= 0 || written >= (int)sizeof(payload)) {
-        goto cleanup;
+        return false;
     }
 
     for (size_t i = 0; i < local_nerr; i++) {
         int remain = (int)sizeof(payload) - written;
-        if (remain <= 0) goto cleanup;
+        if (remain <= 0) return false;
         int n = snprintf(payload + written, remain,
             "{\"ts\":\"%ld\",\"err\":\"%d\"}%s",
-            err_ptr[i].ts,
-            err_ptr[i].err,
+            local[i].ts,
+            local[i].err,
             (i < local_nerr - 1) ? "," : "");
         if (n <= 0 || n >= remain) {
-            goto cleanup;
+            return false;
         }
         written += n;
     }
 
     if (written + 2 >= (int)sizeof(payload)) {
-        goto cleanup;
+        return false;
     }
     payload[written++] = ']';
     payload[written++] = '}';
@@ -1275,15 +1526,12 @@ bool sendMultipleErrorPayload(void) {
 
     sendToGSMAndPrintResponse(HT_USART1,"AT", "OK");
     if (!publishMQTTWithRetry(payload, written)) {
-        goto cleanup; // Abort if all retries fail
+        return false; // publish command could not be written; errors stay queued
     }
 
-		Deepsleep_Start_Flag = sendToGSMAndPrintResponse(HT_USART1, "AT+CSCLK=2", "OK");
-		result = true;
-
-cleanup:
-		free(err_ptr);
-		return result;
+    err_sent_n = (uint8_t)local_nerr;
+    mqttAuxPubBegin(AUX_PUB_ERR, pub_seq_mark);
+		return true;
 }
 
 bool connRun = false;
@@ -1321,7 +1569,7 @@ void sendPayload(void){
 								break;
 							case PAYLOAD_ESSENTIAL:
 								if (!sendCookingSessionsAggregated()) {
-									cookPublishFailed();
+									cookPublishFailed(COOK_FAIL_NOT_WRITTEN);
 								}
 								break;
 						}
@@ -1329,26 +1577,21 @@ void sendPayload(void){
 						
 				}
 
+				/* Errors stay queued until their +CMQTTPUB: 0,0; after a failed publish wait before retrying. */
 				if (!cookPublishBusy() &&
 						g_params.send_error_payloads &&
-						nerr >= 3 && currentConnState == CONNECTED) {
-						sendMultipleErrorPayload();
+						nerr >= 3 && currentConnState == CONNECTED && errAttemptAllowed()) {
+						err_last_attempt_devt = device_time;
+						(void)sendMultipleErrorPayload();
 				}
 
-				/* First meta / every metaIntervalS — piggyback only; never open MQTT for meta alone.
-				 * If due while stove off / disconnected, wait until next natural session. */
-				if (metaPayloadDue() && currentConnState == CONNECTED) {
-						if (g_check_cook_publish ||
-								(!payloadTriggered && payload_bftm0 > 0)) {
-								/* Cooking MQTT in flight — wait so AT/MQTT is not shared. */
-						} else if ((device_time - last_meta_attempt_devt) >= 5UL ||
-											 last_meta_attempt_devt == 0UL) {
-								last_meta_attempt_devt = device_time;
-								if (send24Hrs()) {
-										metaMarkSent();
-								}
-								/* On failure leave send_last_rtc_meta unchanged and retry next session. */
-						}
+				/* First meta each boot / every metaIntervalS — piggyback only; never open MQTT for meta alone.
+				 * If due while stove off / disconnected, wait until next natural session.
+				 * The meta timer advances in auxPubCheck() when +CMQTTPUB: 0,0 arrives, not here. */
+				if (metaPayloadDue() && currentConnState == CONNECTED &&
+						!cookPublishBusy() && metaAttemptAllowed()) {
+						last_meta_attempt_devt = device_time;
+						(void)send24Hrs();
 				}
 		break;
 		case CONN_ONCE:
@@ -1621,6 +1864,7 @@ void freeErr(){
         free(globalPayload.errC);  
         globalPayload.errC = NULL; 
         nerr = 0;            
+        err_batch_n = 0;
 //        my_fprintf(HT_USART1,"All errors freed.\n");
     } else {
 //        my_fprintf(HT_USART1,"No errors to free.\n");
@@ -1649,7 +1893,7 @@ void addErrC(long ts, uint8_t err){
 
 #define MAX_FAILED_OFFSETS 42
 #define MAX_RETRY_PUBLISH_RESP 5
-#define COOK_PUBLISH_ACK_TIMEOUT_S 60U
+#define COOK_PUBLISH_ACK_TIMEOUT_S 65U   /* 1.1.4: was 60; lets the modem's own 60 s result arrive first */
 bool g_check_cook_publish = false;
 uint32_t g_cook_publish_check_start_time = 0;
 uint16_t failedOffsets[MAX_FAILED_OFFSETS];
@@ -1669,8 +1913,12 @@ void MQTT_CheckPublishCook(void) {
 
 /* 1 = PUBACK, 2 = publish error, 0 = no +CMQTTPUB since this cook AT+CMQTTPUB yet. */
 static int cookPubResult(void) {
-    if (gsm_mqtt_pub_seq == cook_pub_seq) {
+    uint16_t lines = (uint16_t)(gsm_mqtt_pub_seq - cook_pub_seq);
+    if (lines == 0U) {
         return 0;
+    }
+    if (lines > 1U) {
+        return 3;   /* 1.1.4: more than one result line since our publish: cannot tell which is ours */
     }
     return gsm_mqtt_pub_ok ? 1 : 2;
 }
@@ -1689,9 +1937,20 @@ static void cookPublishStop(void) {
     cookUploadIdleOff((g_params.conn_strategy == CONN_ON_DEMAND || g_params.conn_strategy == CONN_ONCE) ? TRUE : FALSE);
 }
 
-static void cookPublishFailed(void) {
+static void cookPublishFailed(uint8_t why) {
     g_check_cook_publish = false;
+    g_cook_chunk_size = 0;
+    g_sent_is_agg = false;
+    g_essential_sent_count = 0;
     failed_send_count++;
+    DLOGE(DC_MQTT, "cook %s after %u ms, nothing erased, fail %d of %d",
+          (why == COOK_FAIL_NOT_WRITTEN) ? "not written" : (why == COOK_FAIL_ERROR) ? "not confirmed" : "result unknown",
+          (unsigned int)(bftm0_ct - pub_t0_ms), (int)failed_send_count, (int)MAX_RETRY_PUBLISH_RESP);
+    if (why == COOK_FAIL_UNKNOWN && currentConnState == CONNECTED) {
+        /* A late +CMQTTPUB line for this publish could otherwise be taken as the result of the next
+         * one and erase records the broker never got. A new MQTT session drops it. */
+        mqttSessionReset();
+    }
     if (failed_send_count >= MAX_RETRY_PUBLISH_RESP) {
         cookPublishStop();
         return;
@@ -1703,13 +1962,52 @@ static void cookPublishFailed(void) {
     }
 }
 
+/* 1.1.4 safe upload: end the MQTT session without marking the "once" connection as done. Any result
+ * still owed by the modem for an earlier publish is dropped with the session. */
+static void mqttSessionReset(void) {
+    DLOGW(DC_MQTT, "session reset: an earlier publish result is unknown");
+    sendToGSM("AT+CMQTTDISC=0");
+    sendToGSM("AT+CMQTTREL=0");
+    sendToGSM("AT+CMQTTSTOP");
+    Systick_Delay_us(100000);
+    UART0_ClearRxBuffer();
+    mqtt_service_started = false;
+    isSubscribedTopic = false;
+    enterConnState(NETWORK_READY);
+    if (mqttConnectAllowed()) {
+        connDelay(5);
+    }
+}
+
+/* 1.1.4 safe upload: after our PUBACK, the modem must still report a live MQTT session before
+ * anything is erased. No reply, ERROR or no "tcp://" means not confirmed. */
+static bool cookAckSessionUp(void) {
+    GSMResponse q = GSMsendATCommand("AT+CMQTTCONNECT?");
+    if (q.response != NULL && strstr(q.response, "tcp://") != NULL) {
+        return true;
+    }
+    DLOGW(DC_MQTT, "PUBACK seen but no live session reported: not confirmed, nothing erased");
+    if (q.success || (q.response != NULL && strstr(q.response, "ERROR") != NULL)) {
+        mqttSessionLost();
+    }
+    return false;
+}
+
 static void cookPublishAcked(void) {
     failed_send_count = 0;
+    DLOG(DC_MQTT, "puback cook ok %u ms", (unsigned int)(bftm0_ct - pub_t0_ms));
     if (g_params.payload_mode == PAYLOAD_ALL) {
         uint16_t n = g_cook_chunk_size;
-        int32_t left;
-        if (n == 0 ||
-            Emulated_EEPROM_Delete_Cook_Sessions_Range((uint32_t)payloadOffset, n) != SUCCESS) {
+        int32_t remaining;
+        if (n == 0) {
+            cookPublishStop();
+            return;
+        }
+        /* 1.1.4: remove exactly the records that were in the acked payload. Sessions stored while
+         * the publish was waiting sit after them and are kept (the delete compacts them down). */
+        if (g_sent_is_agg && cookAggKeepRemainder()) {
+            /* aggregate grew during the wait: the unsent part stays in the last slot */
+        } else if (Emulated_EEPROM_Delete_Cook_Sessions_Range((uint32_t)g_cook_chunk_start, n) != SUCCESS) {
             cookPublishStop();
             return;
         }
@@ -1739,19 +2037,111 @@ static void cookPublishAcked(void) {
     }
 }
 
+/* 1.1.4: result of the meta / error / command-response publish that is in flight. */
+static void auxPubCheck(void) {
+    uint8_t kind = aux_pub_kind;
+    bool ok;
+
+    if (kind == AUX_PUB_NONE) {
+        return;
+    }
+    if (gsm_mqtt_pub_seq != aux_pub_seq) {
+        ok = gsm_mqtt_pub_ok ? true : false;      /* its +CMQTTPUB line arrived */
+    } else if ((device_time - aux_pub_devt) > AUX_PUB_TIMEOUT_S) {
+        ok = false;                               /* no result at all */
+    } else {
+        return;
+    }
+    aux_pub_kind = AUX_PUB_NONE;
+    if (ok) {
+        DLOG(DC_MQTT, "puback %s ok %u ms", auxKindName(kind), (unsigned int)(bftm0_ct - pub_t0_ms));
+    } else {
+        DLOGE(DC_MQTT, "%s %s", auxKindName(kind),
+              (gsm_mqtt_pub_seq != aux_pub_seq) ? "publish error" : "puback timeout 65 s");
+        if (gsm_mqtt_pub_seq == aux_pub_seq && currentConnState == CONNECTED) {
+            mqttSessionReset();   /* 1.1.4: its late result must not be taken for a cook publish */
+        }
+    }
+
+    if (kind == AUX_PUB_META) {
+        meta_attempt_done = true;
+        if (ok) {
+            metaMarkSent();
+            meta_frozen = false;
+            nconn = (nconn >= meta_snap_nconn) ? (nconn - meta_snap_nconn) : 0;
+            ntimer = (ntimer >= meta_snap_ntimer) ? (uint16_t)(ntimer - meta_snap_ntimer) : 0;
+            nlock = (nlock >= meta_snap_nlock) ? (uint16_t)(nlock - meta_snap_nlock) : 0;
+            globalPayload.stat.stvcnt = (globalPayload.stat.stvcnt >= meta_snap_stvcnt)
+                ? (globalPayload.stat.stvcnt - meta_snap_stvcnt) : 0;
+            meta_retry_s = PUB_RETRY_FIRST_S;
+        } else {
+            /* Meta stays due. Wait longer before the next attempt so it cannot repeat in a loop. */
+            meta_retry_s = (meta_retry_s < PUB_RETRY_SECOND_S) ? PUB_RETRY_SECOND_S : PUB_RETRY_MAX_S;
+            DLOGW(DC_MQTT, "meta stays due, retry in %u s", (unsigned int)meta_retry_s);
+        }
+    } else if (kind == AUX_PUB_ERR) {
+        if (ok) {
+            /* Remove only the entries that were in the acked payload; newer ones stay queued. */
+            __disable_irq();
+            if (globalPayload.errC != NULL) {
+                if (nerr <= err_sent_n) {
+                    free(globalPayload.errC);
+                    globalPayload.errC = NULL;
+                    nerr = 0;
+                } else {
+                    memmove(globalPayload.errC, globalPayload.errC + err_sent_n,
+                            (nerr - err_sent_n) * sizeof(errC));
+                    nerr -= err_sent_n;
+                }
+            }
+            __enable_irq();
+            err_retry_s = 0;
+            err_batch_n = 0;
+        } else {
+            err_retry_s = (err_retry_s < PUB_RETRY_SECOND_S) ? PUB_RETRY_SECOND_S : PUB_RETRY_MAX_S;
+            DLOGW(DC_MQTT, "errors stay queued, retry in %u s", (unsigned int)err_retry_s);
+        }
+        err_sent_n = 0;
+    }
+
+    /* Stove-off work that main/RTC/Utils skipped because this publish was still waiting.
+     * Not during a firmware / modem update, which owns the modem, and not in the middle of the
+     * "once" sequence, which tears down by itself in PAYLOAD_DONE. */
+    if (currentState == STATE_ONOFF && !cookPublishBusy() &&
+        !(g_params.conn_strategy == CONN_ONCE && payloadState != PAYLOAD_IDLE) &&
+        !updateAvailable && !fotaAvailable && !updateAnimationActive && !downloadInProgress) {
+        /* 1.1.4: essential sessions are no longer sent at stove-off; they wait for the next time the
+         * stove is on and connected. */
+        cookUploadIdleOff((g_params.conn_strategy != CONN_ALWAYS_ON) ? TRUE : FALSE);
+    } else if (kind != AUX_PUB_OTHER) {
+        /* Was sent right after the publish command before 1.1.4; now after the result. */
+        Deepsleep_Start_Flag = sendToGSMAndPrintResponse(HT_USART1, "AT+CSCLK=2", "OK");
+    }
+}
+
 void checkMQTTConnection(void) {
     if (currentState == STATE_FACTORY) {
         return;
     }
+    auxPubCheck();
     if (g_check_cook_publish) {
         int code = cookPubResult();
         if (code == 1) {
-            cookPublishAcked();
+            /* 1.1.4 safe upload: our own PUBACK (QoS >= 1) and the session still up: only then erase. */
+            if (cookAckSessionUp()) {
+                cookPublishAcked();
+            } else {
+                cookPublishFailed(COOK_FAIL_ERROR);
+            }
             return;
         }
-        if (code == 2 ||
+        if (code == 2) {
+            cookPublishFailed(COOK_FAIL_ERROR);
+            return;
+        }
+        if (code == 3 ||
             (device_time - g_cook_publish_check_start_time) > COOK_PUBLISH_ACK_TIMEOUT_S) {
-            cookPublishFailed();
+            cookPublishFailed(COOK_FAIL_UNKNOWN);
             return;
         }
     }
@@ -1785,6 +2175,15 @@ void checkMQTTConnection(void) {
     if (strstr(rxStr, "+CMQTTCONNECT: 0,0") != NULL) {
         DLOG(DC_MQTT, "broker accepted connect");
         enterConnState(CONNECTED);
+        UART0_ClearRxBuffer();
+        return;
+    }
+
+    /* 1.1.4: broker or network ended the session. Without this the firmware stays CONNECTED and
+     * every publish gets AT+CMQTTTOPIC -> ERROR. */
+    if (currentConnState == CONNECTED &&
+        (strstr(rxStr, "+CMQTTCONNLOST:") != NULL || strstr(rxStr, "+CMQTTNONET") != NULL)) {
+        mqttSessionLost();
         UART0_ClearRxBuffer();
         return;
     }

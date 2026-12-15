@@ -27,6 +27,10 @@ typedef struct {
 		uint32_t     lb_cap_until_epoch;
 		int          persistent_flag;
 		int 				 num_cooking_blocks;
+		/* 1.1.4: ICCID fold used in the payload "mid". Stored once, changed only when the modem reports a
+		 * different ICCID (SIM swap / changed SoftSIM). 0 = never read. Kept through "rd". */
+		uint32_t     iccid_fold_lo;
+		uint32_t     iccid_fold_hi;
 } RuntimeParams;
 
 // ===== defaults =====
@@ -124,6 +128,8 @@ const char* findHexFilenameInFSLS(void);
 void strlcpy0(char *dst, const char *src, size_t dstsz);
 //bool mqtt_send_action_response(const char *type, int cid, bool ok, const char *msg, int qos);
 bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos);
+/** 1.1.4: fold the ICCID digits into the stored value used by "mid"; writes flash only when it changed. */
+void iccidFreezeUpdate(const char *iccid_digits);
 void shutoff_func(void);
 void params_reset_to_defaults(void);
 #endif
