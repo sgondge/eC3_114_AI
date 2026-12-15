@@ -104,6 +104,9 @@ FlagStatus i2c0SclGPIO, i2c0SdaGPIO, i2c1SclGPIO, i2c1SdaGPIO;
 uint32_t gpioHighDuration = 0;
 
 bool pb2_status = false;  // Global flag to monitor PB2 pin status
+#define PB2_OFF_DEBOUNCE_LOOPS 50U
+static bool pb2_seen_high = false;
+static uint8_t pb2_low_count = 0;
 
 CLBSResult clbs;
 bool updateTriggered = false;
@@ -442,6 +445,31 @@ int main() {
 					}
 
 					turnOff = (gpioHighDuration >= 1000) ? true : false;
+					{
+						static bool turnOff_logged = false;
+						if (turnOff != turnOff_logged) {
+							turnOff_logged = turnOff;
+							DLOG(DC_PWR, turnOff ? "mains off (I2C idle)" : "mains on (I2C active)");
+						}
+					}
+
+					/* 1.1.4 (good to have): boards with 5V detect on PB2 switch off sooner. PB2 is used only
+					 * after it has been seen high on this board, so a legacy board where the pin floats high
+					 * or is tied low never triggers this. The I2C check above stays the main detection. */
+					if (pb2_status) {
+						pb2_seen_high = true;
+						pb2_low_count = 0;
+					} else if (pb2_seen_high) {
+						if (pb2_low_count < 255U) {
+							pb2_low_count++;
+						}
+						if (pb2_low_count >= PB2_OFF_DEBOUNCE_LOOPS) {
+							if (pb2_low_count == PB2_OFF_DEBOUNCE_LOOPS) {
+								DLOG(DC_PWR, "mains off (PB2 low)");
+							}
+							turnOff = true;
+						}
+					}
 				} else {
 					gpioHighDuration = 0;
 					turnOff = false;
