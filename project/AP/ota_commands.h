@@ -18,3 +18,10 @@ extern bool fotaAvailable;
 bool gsmFotaDownload(const char *atCmd);
 
 bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data);
+
+/* 1.1.4: remote GSM reboot ("gr") and firmware factory reset ("fr": erase sessions, default params, MCU reset).
+ * The OTA command (and later the SMS command) only queues the request; remoteResetService()
+ * runs it from the main loop at the next stove OFF, once no publish or update owns the modem. */
+void remoteGsmRebootRequest(void);
+void remoteMcuResetRequest(void);
+void remoteResetService(void);

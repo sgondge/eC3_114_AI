@@ -9,6 +9,10 @@
 #include "LEDC.h"
 #include "RTC.h"
 #include "EEPROM.h"
+#include "dbg_log.h"
+#include "gsm.h"
+#include "BFTM0.h"
+#include "ht32_board_config.h"
 
 typedef struct {
     const char* name;
@@ -425,6 +429,134 @@ static bool command_qos(int cid, cJSON* root, cJSON* data, char* err, size_t err
     return ok;
 }
 
+// ---------- "gr" / "fr": remote GSM reboot and MCU reset (1.1.4) ----------
+// {"ty":"gr","cid":<n>}   GSM module power cycle (PWRKEY), same as the factory long left-plate hold
+// {"ty":"fr","cid":<n>}   factory reset: erase all stored cooking blocks, runtime parameters to
+//                         defaults, then MCU reset. Serial ID, secret key and ICCID fold are kept.
+// Response ok:true = accepted and queued. Like "fw", the action runs at the next stove OFF:
+// the response gets its +CMQTTPUB first, no cooking is interrupted, and no cook upload or
+// firmware/modem update is using the modem. RAM only: any MCU reset drops a queued request
+// (an OTA reboot resets the modem anyway). When both are queued, "gr" runs first.
+#define REMOTE_RESET_OFF_SETTLE_MS  5000U   /* let the stove-off teardown and CSCLK finish first */
+
+static bool gsm_reboot_pending = false;
+static bool mcu_reset_pending  = false;
+
+void remoteGsmRebootRequest(void) { gsm_reboot_pending = true; }
+void remoteMcuResetRequest(void)  { mcu_reset_pending  = true; }
+
+static bool remote_reset_can_run(void) {
+    static uint32_t off_since_ms = 0U;
+    if (currentState != STATE_ONOFF) {
+        off_since_ms = 0U;
+        return false;
+    }
+    if (off_since_ms == 0U) {
+        off_since_ms = (uint32_t)bftm0_ct | 1U;
+        DLOG(DC_CMD, "stove OFF, %s%s%s in %u ms", gsm_reboot_pending ? "gr" : "",
+             (gsm_reboot_pending && mcu_reset_pending) ? "+" : "", mcu_reset_pending ? "fr" : "",
+             (unsigned int)REMOTE_RESET_OFF_SETTLE_MS);
+        return false;
+    }
+    if ((uint32_t)((uint32_t)bftm0_ct - off_since_ms) < REMOTE_RESET_OFF_SETTLE_MS) {
+        return false;
+    }
+    if (mqttPubWaiting() || cookPublishBusy()) {
+        return false;
+    }
+    /* A firmware or modem update owns the modem; it ends in a reboot or gives the modem back. */
+    if (updateAvailable || fotaAvailable || updateAnimationActive || downloadInProgress) {
+        return false;
+    }
+    return true;
+}
+
+void remoteResetService(void) {
+    if (!gsm_reboot_pending && !mcu_reset_pending) {
+        return;
+    }
+    if (!remote_reset_can_run()) {
+        return;
+    }
+
+    if (gsm_reboot_pending) {
+        bool ok;
+        gsm_reboot_pending = false;
+        DLOG(DC_GSM, "gr: GSM reboot (PWRKEY)");
+        /* GSMreboot() blocks for up to ~45 s. The flag keeps the ON key ignored and the FSM in
+         * OFF meanwhile (as during "fw"); GSMpoweron() shows the loading animation. */
+        updateAnimationActive = true;
+        ok = GSMreboot();
+        updateAnimationActive = false;
+        clearSevenSegDisplay();
+
+        /* Same clean state as after a power loss: bring the network up again from the start. */
+        mqtt_service_started = false;
+        isSubscribedTopic = false;
+        resetCGSNRetryCountOnGSMReset();
+        resetEpochRetryStateOnGSMReset();
+        networkInitRestart();
+        enterConnState(DISCONNECTED);
+        connDelay(5);
+        if (ok) {
+            DLOG(DC_GSM, "gr: done, AT OK, network init in 5 s");
+        } else {
+            DLOGE(DC_GSM, "gr: modem not answering AT after reboot");
+        }
+    }
+
+    if (mcu_reset_pending) {
+        /* Same as the factory long right-plate hold. The runtime parameters share a flash page with
+         * the serial ID and secret key; write_runtime_params() copies the page, erases it and writes
+         * it back, so both are compared before and after. */
+        uint32_t sid_before = Emulated_EEPROM_Read_Serial_ID();
+        uint8_t key_before[16];
+        ErrStatus er, wr;
+        u8 i;
+        mcu_reset_pending = false;
+        memcpy(key_before, (const void *)SECRET_KEY_ADDRESS, sizeof(key_before));
+
+        DLOG(DC_SYS, "fr: factory reset, %d sessions erased", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+        clearSevenSegDisplay();
+        er = Emulated_EEPROM_Erase_All_Cook_Sessions();
+        params_reset_to_defaults();     /* keeps the ICCID fold (payload "mid") */
+        wr = Emulated_EEPROM_Write_RuntimeParams();
+        if (er != SUCCESS || wr != SUCCESS) {
+            DLOGE(DC_SYS, "fr: erase %s, params %s", er == SUCCESS ? "ok" : "FAILED", wr == SUCCESS ? "ok" : "FAILED");
+        }
+        if (Emulated_EEPROM_Read_Serial_ID() != sid_before ||
+            memcmp(key_before, (const void *)SECRET_KEY_ADDRESS, sizeof(key_before)) != 0) {
+            DLOGE(DC_SYS, "fr: serial/key changed by the params write");
+        }
+        for (i = 0; i < 2; i++) {       /* same signal as the factory erase */
+            LEDC_allRedLEDs(true);
+            BFTM0_Delay_ms(500);
+            LEDC_allRedLEDs(false);
+            BFTM0_Delay_ms(500);
+        }
+        DLOG(DC_SYS, "fr: MCU reset");
+        dlog_drain(30);
+        BOOT_MODE = BOOT_MODE_AP;   /* restart the application, never the bootloader */
+        NVIC_SystemReset();
+    }
+}
+
+static bool command_gr(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
+    (void)root; (void)data; (void)err; (void)err_sz;
+    remoteGsmRebootRequest();
+    DLOG(DC_CMD, "gr queued, runs at stove OFF");
+    mqtt_send_action_response("gr", cid, true, 1);
+    return true;
+}
+
+static bool command_fr(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
+    (void)root; (void)data; (void)err; (void)err_sz;
+    remoteMcuResetRequest();
+    DLOG(DC_CMD, "fr queued, runs at stove OFF");
+    mqtt_send_action_response("fr", cid, true, 1);
+    return true;
+}
+
 bool fotaAvailable = false;
 
 static bool command_fota(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
@@ -472,6 +604,8 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data) {
 				{ "rd", command_rd },
 				{ "rp", command_rp },
 				{ "qos", command_qos },
+				{ "gr", command_gr },
+				{ "fr", command_fr },
         // add new commands here
     };
     for (size_t i = 0; i < sizeof(CMDS)/sizeof(CMDS[0]); i++) {

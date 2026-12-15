@@ -438,6 +438,7 @@ int main() {
 				if (!updateAvailable && !updateAnimationActive) {
 					otaBackupService();     /* 1.1.4: restore a pre-update backup once per boot, delete it when uploaded */
 				}
+				remoteResetService();   /* 1.1.4: queued "gr" / "fr", runs at stove OFF */
 				GPTM0_ProcessEvents();
 
 				if(updateAnimationActive && currentState == STATE_ONOFF){
