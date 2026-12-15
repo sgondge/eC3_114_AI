@@ -45,10 +45,13 @@ vu32 bftm0_ct;
 vu32 gptm0_ct;
 
 vu32 rtc_ct;
-unsigned long epoch_time = 0;
-unsigned long device_time = 0;
-uint16_t shutoff = 0;
-bool toggledisp = true;
+volatile unsigned long epoch_time = 0;
+volatile unsigned long device_time = 0;
+/* 1.1.4: seconds since boot including deep sleep (device_time stops while asleep). Never set to a
+ * synced epoch, so it never jumps; used to measure "24 h since" without a valid epoch. */
+volatile unsigned long mono_time = 0;
+volatile uint16_t shutoff = 0;
+volatile bool toggledisp = true;
 
 
 extern volatile u8 Start_Caculate_Time_Flag;
@@ -143,6 +146,7 @@ void BFTM1_IRQHandler(void)
 	rtc_ct = 1;           // time update interrupt
 	epoch_time++;
 	device_time++;
+	mono_time++;
 	g_clbs_epoch++;
 	shutoff++;
 	countdownTimeLeftRTC();

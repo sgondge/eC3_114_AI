@@ -41,7 +41,8 @@ void deviceInteractionIdle(void);
 void __init__RTCEpoch(void);
 void checkShutoff(void);
 void resetEpochRetryStateOnGSMReset(void);
-extern bool toggledisp;
-extern unsigned long device_time;
+extern volatile bool toggledisp;
+extern volatile unsigned long device_time;
+extern volatile unsigned long mono_time;   /* 1.1.4: seconds since boot, deep sleep included */
 //-----------------------------------------------------------------------------
 #endif

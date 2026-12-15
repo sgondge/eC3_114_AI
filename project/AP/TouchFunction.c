@@ -552,11 +552,15 @@ void DeepSleepMode_Configuration(void)
 	CKCU_PeripClockConfig_TypeDef CKCUClock = {{0}};
 	if( ( Enter_Sleep_Mode_IIC1_Cnt > IIC_Lost_Connect_Timeout ) && ( Enter_Sleep_Mode_IIC0_Cnt > IIC_Lost_Connect_Timeout ) )
 	{	
-		extern unsigned long epoch_time;
-		extern unsigned long g_clbs_epoch;
+		extern volatile unsigned long epoch_time;
+		extern volatile unsigned long g_clbs_epoch;
 		extern bool g_clbs_epoch_valid;
 		u32 rtc_counter_before_sleep = RTC_GetCounter();
 		unsigned long epoch_time_before_sleep = epoch_time;
+		unsigned long mono_time_before_sleep = mono_time;   /* 1.1.4 */
+		/* 1.1.4 debug: the USART1 clock stops below; let the last lines go out (at most 30 ms). */
+		DLOG(DC_SYS, "sleep enter");
+		dlog_drain(30);
 		
 		I2C_LowPowerBusRelease();
 		GPIO_Sleep_Mode_Configuration();
@@ -638,6 +642,10 @@ void DeepSleepMode_Configuration(void)
 		
 		if (sleep_seconds > 0) {
 			unsigned long expected_epoch_time = epoch_time_before_sleep + sleep_seconds;
+			/* 1.1.4: the "once" strategy measures 24 h on mono_time, so it must count the sleep too. */
+			if (mono_time < (mono_time_before_sleep + sleep_seconds)) {
+				mono_time = mono_time_before_sleep + sleep_seconds;
+			}
 			
 			if (epoch_time < expected_epoch_time) {
 				unsigned long missing_seconds = expected_epoch_time - epoch_time;

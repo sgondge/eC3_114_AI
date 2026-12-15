@@ -364,10 +364,68 @@ static void metaMarkSent(void)
 	meta_force_request = false;
 }
 
+/* ---- 1.1.4: connection strategy "once" = one completed upload per day, independent of meta ----
+ * The day's connection is made at the first stove ON. It sends meta (only if due), queued errors and
+ * every stored cooking block. The day counts as done at the moment the last stored block is
+ * acknowledged (once_drained); if the stove went off, the link dropped or publishes kept failing
+ * before that, the next stove ON connects again. After the day's upload the link is kept open while
+ * the stove stays on, so OTA commands still arrive, and is closed at stove OFF; nothing more is
+ * uploaded in it. Sessions closed after the upload wait for the next day's connection.
+ *
+ * When the upload completes, the UTC day is recorded if the epoch is valid, and always the moment
+ * as mono_time (seconds since boot, deep sleep included):
+ *   - valid epoch now, completed with a valid epoch: blocked for the rest of that UTC day;
+ *   - valid epoch now, completed on device time (epoch synced later): the completion day is worked
+ *     out as now - (mono_time - once_done_mono), then the same rule;
+ *   - no valid epoch now (device time): blocked for 24 h after completion.
+ * RAM only: after an MCU reset the next stove ON connects again (as meta, once per boot). */
+static bool once_done = false;
+static unsigned long once_done_mono = 0;
+static uint32_t once_done_day = 0;          /* UTC day of completion; 0 = completed without a valid epoch */
+static bool once_drained = false;
+
+static bool epochValidNow(void)
+{
+	return (bool)(__init_sync_time__ && epoch_time >= 1735689600UL && epoch_time <= 4102444800UL);
+}
+
+static bool onceBlocksConnect(void)
+{
+	unsigned long since;
+	if (g_params.conn_strategy != CONN_ONCE || !once_done) {
+		return false;
+	}
+	since = mono_time - once_done_mono;
+	if (epochValidNow()) {
+		uint32_t today = (uint32_t)(epoch_time / 86400UL);
+		if (once_done_day != 0U) {
+			return (bool)(once_done_day == today);
+		}
+		return (bool)(since < 86400UL && (uint32_t)((epoch_time - since) / 86400UL) == today);
+	}
+	return (bool)(since < 86400UL);         /* device time only: 24 h window */
+}
+
+/* Called when the day's upload has completed (every stored block acknowledged). */
+static void onceMarkDone(void)
+{
+	once_done = true;
+	once_done_mono = mono_time;
+	once_done_day = epochValidNow() ? (uint32_t)(epoch_time / 86400UL) : 0U;
+	DLOG(DC_MQTT, "once: done for today (%s)", epochValidNow() ? "UTC day" : "24 h, no epoch");
+}
+
 bool mqttConnectAllowed(void)
 {
+	if (g_debug_mode && currentState != STATE_ONOFF && currentState != STATE_FACTORY && onceBlocksConnect()) {
+		static unsigned long once_logged_mono = 0;
+		if (once_logged_mono != once_done_mono) {
+			once_logged_mono = once_done_mono;
+			DLOG(DC_MQTT, "once: already connected today, connect blocked");
+		}
+	}
 	/* Never start MQTT while stove is off or in factory — meta must piggyback. */
-	return (bool)(currentState != STATE_ONOFF && currentState != STATE_FACTORY);
+	return (bool)(currentState != STATE_ONOFF && currentState != STATE_FACTORY && !onceBlocksConnect());
 }
 
 void factoryConnHold(void)
@@ -1828,63 +1886,101 @@ void sendPayload(void){
 		case CONN_ONCE:
 				switch (payloadState) {
 						case PAYLOAD_IDLE:
-								/* Do not connect solely for meta — wait until already CONNECTED. */
-								if (metaPayloadDue() && currentConnState == CONNECTED) {
+								/* 1.1.4: the day's sequence starts as soon as the day's connection is up, whether
+								 * or not meta is due (meta is sent in it only if due). */
+								if (currentConnState == CONNECTED) {
+											meta_attempt_done = false;
+											once_drained = false;
 											payloadState = PAYLOAD_SEND_24HRS;
 								}
 								break;
 
 						case PAYLOAD_SEND_24HRS:
-								if (g_check_cook_publish ||
-										(!payloadTriggered && payload_bftm0 > 0)) {
-										break;
+								if (cookPublishBusy()) {
+										break; /* a publish is in flight, including the meta itself */
 								}
-								if ((device_time - last_meta_attempt_devt) < 5UL &&
-										last_meta_attempt_devt != 0UL) {
+								if (meta_attempt_done || !metaPayloadDue() || !metaAttemptAllowed()) {
+										/* Meta acked, or its attempt failed, or it is backing off: carry on with
+										 * errors and sessions. A failed meta stays due and goes with a later session. */
+										meta_attempt_done = false;
+										startUpPending = false;
+										payloadState = PAYLOAD_SEND_ERRORS;
 										break;
 								}
 								last_meta_attempt_devt = device_time;
-								if (send24Hrs()) {
-										metaMarkSent();
-										startUpPending = false;
-										payloadState = PAYLOAD_SEND_ERRORS;
-								} else if (currentConnState != CONNECTED) {
-										/* Lost link — reconnect and retry; do not advance interval. */
-										payloadState = PAYLOAD_IDLE;
-										connRun = false;
+								if (!send24Hrs()) {
+										if (currentConnState != CONNECTED) {
+												/* Lost link — reconnect and retry; do not advance interval. */
+												payloadState = PAYLOAD_IDLE;
+												connRun = false;
+										} else {
+												meta_attempt_done = true;
+										}
 								}
-								/* Epoch/publish not ready: stay and retry (throttled). */
 								break;
 
 						case PAYLOAD_SEND_ERRORS:
 								if (cookPublishBusy()) {
 									break;
 								}
-								if(nerr>0)
-									sendMultipleErrorPayload();
+								if (nerr > 0 && errAttemptAllowed()) {
+									err_last_attempt_devt = device_time;
+									(void)sendMultipleErrorPayload();
+								}
 								payloadState = PAYLOAD_SEND_SESSIONS;
 								payloadSent = false;
 								break;
 
 						case PAYLOAD_SEND_SESSIONS:
-								if(Emulated_EEPROM_Read_Cooking_Session_Num()>0 && !cook_upload_stopped){
-									
-									!payloadSent ? payloadDelay() : (void)0;
+								if (currentConnState != CONNECTED && !cookPublishBusy()) {
+									payloadState = PAYLOAD_DONE;   /* link lost: sessions wait in flash */
+									connRun = false;
+									break;
 								}
-								else
+								if (!cookUploadStateOk() && !cookPublishBusy()) {
+									/* 1.1.4: stove went off: no upload now; sessions wait for the next connection. */
 									payloadState = PAYLOAD_DONE;
+								}
+								else if (!cookUploadStateOk()) {
+									/* a publish already written finishes first */
+								}
+								else if (Emulated_EEPROM_Read_Cooking_Session_Num() > 0) {
+									if (cook_upload_stopped) {
+										if (!cookPublishBusy()) {
+											payloadState = PAYLOAD_DONE;   /* publishes failing: not done for today */
+										}
+									}
+									else if (!payloadSent && !cookPublishBusy()) {
+										if (g_params.payload_mode == PAYLOAD_ESSENTIAL) {
+											payloadSent = true;
+											if (!sendCookingSessionsAggregated()) {
+												cookPublishFailed(COOK_FAIL_NOT_WRITTEN);
+											}
+										} else {
+											payloadDelay();
+										}
+									}
+								}
+								else if (!cookPublishBusy()) {
+									once_drained = true;               /* every stored block sent: the day's upload is complete */
+									onceMarkDone();
+									payloadState = PAYLOAD_DONE;
+								}
 								connRun = false;
 								break;
 
 						case PAYLOAD_DONE:
-								if (g_check_cook_publish) {
+								if (mqttPubWaiting()) {
 									break;
 								}
-								if ((g_params.conn_strategy == CONN_ALWAYS_ON) && (!keep_alive_changed || !persistent_flag_changed)) {
-									/* stay connected */
-								} else {
+								if (once_drained && currentConnState == CONNECTED &&
+										(currentState == STATE_IDLE || currentState == STATE_COOKING || currentState == STATE_ERROR)) {
+									break;   /* 1.1.4: day's upload done; keep the link for commands until stove OFF */
+								}
+								if (currentConnState == CONNECTED) {
 									mqttFullTeardown();
 								}
+								once_drained = false;
 								payloadState = PAYLOAD_IDLE;
 								break;
 				}
@@ -1985,7 +2081,7 @@ void handleConnect(ConnEvent event) {
 
 void connect(void){
     /* Hard gate: never start MQTT while stove is off or in factory. */
-    if (currentState == STATE_ONOFF) {
+    if (currentState == STATE_ONOFF || onceBlocksConnect()) {
         enterConnState(NETWORK_READY);
         return;
     }
