@@ -19,6 +19,10 @@ void (*gsm_dbg_hook)(const char *text, u8 dir) = 0;
 static char uart0_msg_stage[UART0_MSG_MAX];
 static u16 uart0_msg_stage_len = 0;
 static u8 uart0_msg_in = 0;
+static u8 uart0_msg_depth = 0;   /* 1.1.4: brace depth of the object being captured */
+static u8 uart0_msg_str = 0;     /* bit0: inside a JSON string, bit1: previous byte was a backslash */
+static u8 uart0_msg_prev = 0;
+#define UART0_MSG_DEPTH_MAX 8u
 static char uart0_msg_ring[UART0_MSG_RING_SIZE];
 static u16 uart0_msg_wr = 0;
 static u16 uart0_msg_rd = 0;
@@ -50,20 +54,54 @@ static void UART0_msg_feed(u8 b)
     uart0_pub_i = 0xFF;
   }
 
-  /* Commands are flat objects: '{' starts, the first '}' ends, a new '{' restarts. */
-  if (b == '{') {
-    uart0_msg_in = 1;
-    uart0_msg_stage_len = 0;
-  }
+  /* 1.1.4: a command is one JSON object, nested objects allowed ({"ty":"pu","cid":1,"data":{...}}).
+   * '{' outside a capture starts one; braces inside it are counted (not inside strings); the '}' that
+   * brings the depth back to 0 ends it. A URC line ("\n+...") inside an open capture means the
+   * object was cut off: the capture is dropped. Over UART0_MSG_MAX bytes or too deep: dropped. */
   if (!uart0_msg_in) {
+    uart0_msg_prev = b;
+    if (b != '{') {
+      return;
+    }
+    uart0_msg_in = 1;
+    uart0_msg_depth = 0;
+    uart0_msg_str = 0;
+    uart0_msg_stage_len = 0;
+  } else if (!(uart0_msg_str & 1u) && uart0_msg_prev == '\n' && b == '+') {
+    uart0_msg_in = 0;
+    uart0_msg_prev = b;
     return;
   }
+  uart0_msg_prev = b;
   if (uart0_msg_stage_len >= (UART0_MSG_MAX - 1)) {
     uart0_msg_in = 0;
     return;
   }
   uart0_msg_stage[uart0_msg_stage_len++] = (char)b;
+  if (uart0_msg_str & 1u) {
+    if (uart0_msg_str & 2u) {
+      uart0_msg_str = 1u;            /* escaped character */
+    } else if (b == '\\') {
+      uart0_msg_str = 3u;
+    } else if (b == '"') {
+      uart0_msg_str = 0u;
+    }
+    return;
+  }
+  if (b == '"') {
+    uart0_msg_str = 1u;
+    return;
+  }
+  if (b == '{') {
+    if (++uart0_msg_depth > UART0_MSG_DEPTH_MAX) {
+      uart0_msg_in = 0;
+    }
+    return;
+  }
   if (b != '}') {
+    return;
+  }
+  if (--uart0_msg_depth != 0u) {
     return;
   }
   uart0_msg_in = 0;
