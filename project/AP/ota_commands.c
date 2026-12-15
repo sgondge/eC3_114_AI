@@ -228,10 +228,11 @@ static bool pu_apply_metaFreqHz(cJSON* node, void* ctx, char* err, size_t err_sz
         snprintf(err, err_sz, "metaFreqHz must be number or string");
         return false;
     }
-    if (hz <= 0.0 || hz > 10.0) { snprintf(err, err_sz, "metaFreqHz must be (0,10]"); return false; }
-    int interval_ms = (int)(1000.0 / hz);
-    if (interval_ms < 100) interval_ms = 100;
-    g_params.meta_payload_interval_s = interval_ms / 1000;
+    /* 1.1.4: at most 1 Hz. Above that the whole-second interval became 0 and meta was sent on every check. */
+    if (!(hz > 0.0 && hz <= 1.0)) { snprintf(err, err_sz, "metaFreqHz must be (0,1]"); return false; }
+    double interval_s = (1.0 / hz) + 0.5;
+    if (interval_s > (double)(24*3600)) interval_s = (double)(24*3600);   /* same limit as metaIntervalS */
+    g_params.meta_payload_interval_s = (int)interval_s;
     ((PUContext*)ctx)->changes++; return true;
 }
 
