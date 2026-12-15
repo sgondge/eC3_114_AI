@@ -1,0 +1,5 @@
+    {"R-06", t_option_page_overlap}, {"R-07", t_store_full}, {"T2-01", t_lifo}, {"T2-02", t_erase_after_ack_only},
+    {"T2-NEW", t_session_during_ack_wait}, {"T2-03", t_power_cut}, {"T2-CNT", t_counter_recovery}, {"T2-ESS", t_essential_mode}, {"T2-ESS17", t_essential_17},
+    {"T3-01", t_ota_complete}, {"R-08", t_ota_truncated}, {"R-09", t_ota_with_sessions}, {"T3-02", t_ota_sessions_no_network},
+    {"R-10", t_e0_short}, {"T4-08", t_e0_long}, {"R-11", t_once_per_day}, {"T4-04", t_once_no_epoch}, {"T4-11", t_qos_command}, {"T5-01", t_pb2},
+    {"T5-05", t_soak},

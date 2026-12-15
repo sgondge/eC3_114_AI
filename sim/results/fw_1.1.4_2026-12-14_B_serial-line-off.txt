@@ -1,0 +1,413 @@
+eCook3 simulation, firmware under test: 1.1.4 working tree
+
+[R-01] Meta payload when the modem's OK to AT+CMQTTPUB is slow (80 ms)
+  ok          stove on, MQTT connected
+  fixed       meta delivered exactly once in 2 min  -> 1 identical meta payloads reached the broker
+
+[R-02] Meta payload when +CMQTTPUB never arrives (PUBACK lost) for 30 min
+  ok          stove on, MQTT connected
+  ok          meta retried, bounded (65 s wait, then 60 s, then 600 s steps)  -> 4 meta payloads in 30 min
+  fixed       after a real PUBACK meta is sent once more and then stops  -> before 4, after ack 5, 5 min later 5
+
+[R-03] Cook chunk dropped by the network while a slow meta PUBACK arrives
+  ok          meta published first  -> first publish: {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1","pt":"1","mc":
+  fixed       sessions still in flash because they never reached the broker  -> stored 2, delivered 0
+
+[R-04] Cook chunk when +CMQTTPUB never arrives: resends carry the same mid
+  ok          sessions kept in flash while unacknowledged  -> stored 2
+  ok          resent, bounded (5 tries then 600 s back-off)  -> 5 sends in 8 min
+  fixed       every resend has the same mid, so the backend can drop duplicates  -> mid first '2644279449832724630' last '2644279449832724630'
+
+[R-05] Error payload when the publish cannot be written (broker link silently down)
+  fixed       errors still queued after the failed publish  -> queued 0, delivered 1
+
+[T1-ERR] Error payload: removed from the queue only after +CMQTTPUB: 0,0
+  fixed       kept while no PUBACK  -> queued 3
+  ok          removed after PUBACK  -> queued 0, delivered 2
+
+[T1-03] Normal upload: 4 sessions, 2 per message, good network
+  ok          2 cooking messages delivered while the stove is on  -> 2
+  ok          flash empty after the acks  -> stored 0
+  ok          one meta  -> 1
+  ok          modem sent to sleep (AT+CSCLK=2) at stove off  -> 1 -> 2
+  ok          no flash rule violation, no hardfault
+
+[T1-10] mid in the cooking payload equals the reference FNV-1a 64 calculation
+  fixed       mid matches reference (serial, stored ICCID, onT, offT, watts, pan)  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1"},"ts":1796553054,"mid":"2644279449832724630","Cook":[{"pan":"R","onT":1796500600,"offT":1796500910,"pwr":400,"pwrC":34.44,"Pg":79.22},{"pan":"L","onT":1796500000,"offT":1796500300,"pwr":300,"pwrC":25.00,"Pg":76.67}]}
+
+[T1-11/13/14] mid is stable across an MCU reset; ICCID stays frozen; SIM swap changes it
+  fixed       same mid after power cycle with ICCID unreadable (stored value used)  -> '2644279449832724630' vs '2644279449832724630'
+  fixed       SIM swap: new ICCID stored, mid changes and matches the reference  -> '15598361362212672251'
+
+[T1-15] mid when the ICCID was never read uses 0
+  fixed       mid matches reference with ICCID fold 0 or the stored ICCID  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1"},"ts":1796553043,"mid":"2644279449832724630","Cook":[{"pan":"R","onT":1796500600,"offT":1796500910,"pwr":400,"pwrC":34.44,"Pg":79.22},{"pan":"L","onT":1796500000,"offT":1796500300,"pwr":300,"pwrC":25.00,"Pg":76.67}]}
+
+[T1-05] Meta: once per boot, then not again until the interval
+  ok          one meta in the first boot, none on a second cooking session  -> 1 then 1
+  ok          one more meta after an MCU reset  -> 2
+
+[T1-18] Command 'rp': response published on resp/<serial>, commands wait for publishes
+  ok          response delivered  -> {"cid":7,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          two commands in a row both answered  -> cid8 yes, cid9 yes
+  ok          parameter applied
+
+[T1-01/02] Debug mode: off by default, prints AT traffic when on, off again after reset
+  ok          no debug output by default
+  ok          AT lines printed on USART1
+  ok          off after MCU reset
+
+[DBG-01] Debug on: banner, categorised lines for cook / MQTT / GSM, every line well formed
+  ok          banner printed
+  ok          cook block stored
+  ok          publish line with mid
+  ok          PUBACK line
+  ok          blocks deleted after PUBACK
+  ok          AT command printed
+  ok          connection state changes printed
+  ok          every debug line well formed  -> 32 lines
+  ok          upload still completes  -> stored 0
+  ok          dbg -0: no more debug lines
+
+[DBG-02] Debug port cannot keep up: whole lines dropped, '[DBG] n bytes dropped', nothing garbled
+  ok          drop reported
+  ok          no half-written or mixed line  -> 36 lines
+  ok          upload unaffected  -> stored 0, delivered 2
+
+[DBG-03] Debug lines never show the X-API-Key value or a URL query string; replies split per line
+  ok          API key hidden
+  ok          query string cut
+  ok          one line per reply line
+
+[DBG-04] Debug off: no debug lines during connect and upload
+  ok          nothing printed by the logger  -> delivered 1
+
+[MID-01] mid in the meta payload equals the reference FNV-1a 64 calculation
+  ok          mid matches reference (serial, ICCID fold, 'M', ts, STL, stvcnt)  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1","pt":"1","mc":"7","sid":"89457300000000012345","loc":"NA"},"ts":1796553040,"mid":"6180872438104289949","stat":{"BatV":"3.36X1","STL":"1X0X0","stvcnt":"1"}}
+
+[MID-02] Meta resent after a lost PUBACK keeps ts, counters and mid; next report gets a new mid
+  ok          meta resent while unacknowledged, then acked  -> 4 meta publishes
+  ok          every resend has the first attempt's ts, STL and mid  -> mid 6180872438104289949
+  ok          mid matches reference  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1","pt":"1","mc":"7","sid":"89457300000000012345","loc":"NA"},"ts":1796553040,"mid":"6180872438104289949","stat":{"BatV":"3.36X1","STL":"1X0X0","stvcnt":"1"}}
+  ok          next report (mr) has a new mid  -> 9336677055640226660 vs 6180872438104289949
+
+[MID-03] Error payload: mid matches reference; resends carry the same entries and mid
+  ok          error payload resent, then acked  -> 4 error publishes
+  ok          every resend carries the same 3 entries and mid  -> mid 6566007366282539533
+  ok          mid matches reference (serial, ICCID fold, 'E', n, ts/err per entry)  -> {"devID":{"sn":"542530001"},"mid":"6566007366282539533","errC":[{"ts":"1796553069","err":"0"},{"ts":"1796553070","err":"1"},{"ts":"1796553071","err":"2"}]}
+  ok          the 2 newer errors stay queued for the next payload  -> queued 2
+
+[R-06] Session store and the option-byte page (0x1FC00)
+  fixed       full store ends before the option-byte page  -> 1382 sessions, store ends at 0x1FBF8
+  fixed       nothing left behind in the option-byte page after a full erase  -> word at 0x1FC04 = 0xFFFFFFFF
+  fixed       refilling the store never programs a slot that was not erased  -> 0 writes onto non-erased flash (corrupt records)
+
+[R-07] Store full: two more cooking sessions, then upload everything
+  fixed       no hardfault when a session ends with the store full  -> 0 hardfault(s): 
+  fixed       last slot holds an aggregate of 3 sessions (the old last one + 2 new), nothing overwritten  -> last record pan 'A', count field 3, total secs 370
+  ok          count stays at the limit  -> 1382
+  fixed       first upload is the aggregate in essential format  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1"},"ts":1796553062,"mid":"17141472693534626146","CookAgg":{"count":3,"avgPwrW":900.00,"totalSecs":370,"pwrC":92.50,"PgWh":81.78}}
+  fixed       every session accounted for at the broker  -> 1381 single + 3 in aggregate = 1384 of 1384 cooked
+  ok          no write onto non-erased flash  -> 0
+
+[T2-01] Upload order: newest session first
+  fixed       first message starts with the newest session  -> first onT 1796503000, newest is 1796503000
+  ok          all 6 delivered, store empty
+  ok          mid matches reference in newest-first order
+
+[T2-02] Second chunk gets no PUBACK: only the acknowledged chunk is erased
+  ok          4 of 6 sessions still stored  -> 4
+  ok          after the network recovers everything is delivered  -> stored 0, delivered 6
+
+[T2-NEW] A session is stored while a chunk waits for its PUBACK
+  ok          all 3 sessions delivered once, none deleted unsent  -> delivered 3, stored 0
+
+[T2-03] Power cut at each of the first 48 flash operations after a PUBACK (6 sessions stored)
+              cut after  9 flash operations: delivered 6 of 6, left in flash 1
+              48 runs, power actually cut in 13 of them
+  ok          device always recovers: no hardfault, store drains down to < ncb blocks  -> hardfaults 0, runs with sessions stuck 0
+  fixed       no session lost in any run  -> worst case 0 of 6 sessions lost
+
+[T2-CNT] Session counter word erased by a power cut (reads 0xFFFFFFFF) with sessions stored
+  fixed       count rebuilt from the store at boot  -> count after reboot 5 (5 sessions are in flash)
+
+[T2-ESS] Essential mode: aggregate sent while on and connected, sessions stored during the ACK wait are kept
+  ok          aggregate of 4 delivered while the stove is on  -> 4 sessions in aggregates
+  fixed       the session stored during the wait is not erased unsent  -> in aggregates 4, still stored 1
+
+[T2-ESS17] Essential mode: 17 stored sessions give CookAgg count 17; nothing sent at power-off
+  fixed       no aggregate published at power-off  -> 0 aggregate(s) at power-off
+  fixed       aggregate counts all 17 stored sessions  -> {"devID":{"sn":"542530001","FW":"1.1.4_cl_t1"},"ts":1796553083,"mid":"8382582898371016947","CookAgg":{"count":17,"avgPwrW":894.12,"totalSecs":5550,"pwrC":1376.67,"PgWh":1418.33}}
+  fixed       store erased after the ack  -> still stored 0
+
+[T3-01] Firmware update with a complete image file
+  ok          fw command acknowledged on resp/<serial>
+  ok          application hands over to the bootloader with a complete file  -> bootloader entries 1
+
+[R-08] Firmware download is cut short (file on the modem has no end-of-file record)
+  fixed       application refuses the file and keeps running  -> bootloader entered 0 time(s)
+  ok          stove still works and reconnects after the refused update
+
+[R-09] Firmware update requested while 6 cooking sessions are still stored
+  fixed       the bootloader never starts with sessions in flash (it would erase them)  -> bootloader entered 0 time(s), 0 session(s) in flash at entry, 2 delivered, 4 stored
+  ok          every session delivered or still stored  -> delivered 2, stored 4
+  ok          next on-cycle drains the store, then the update runs with nothing left to lose  -> bootloader entries 1, sessions in flash at entry 0, delivered 6
+
+[T3-02] Update requested, sessions stored, but uploads get no PUBACK
+  fixed       update waits, sessions stay in flash  -> bootloader entries 0, stored 4
+
+[R-10] Pot lifted for 3 s while cooking (power board reports E0)
+  fixed       no E0 on the display during a 3 s lift  -> display error code -1
+  fixed       cooking continues as one session  -> 1 session record(s) for one cook
+
+[T4-08] Pot removed for 9 s: E0 is raised after about 5 s; other errors are not delayed
+  ok          E0 shown  -> after 5001 ms
+  fixed       shown about 5 s after the pot was removed  -> 5001 ms
+  ok          error 5 (glass temperature) shown at once  -> after 1 ms
+
+[R-11] Strategy 'once': second cooking session on the same day
+  FAIL        first session of the day: connected once, session uploaded  -> connects 1, delivered 0
+  FAIL        second session the same day does not connect; its data stays stored  -> MQTT connects 2, stored 2
+  FAIL        next day: connects and uploads everything  -> connects 3, delivered 0, stored 3
+
+[T4-04] Strategy 'once' without a valid epoch behaves like on_demand
+  FAIL        every session connects and uploads  -> connects 1 -> 2, stored 2
+
+[T4-11] OTA command 'qos'
+  fixed       accepted, response carries the new value  -> {"cid":41,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  ok          cooking publish stays at QoS 1 (erase needs a real PUBACK)  -> AT+CMQTTPUB=0,1,60
+  ok          meta follows the setting (QoS 0)  -> AT+CMQTTPUB=0,0,60
+  ok          value 5 rejected, setting unchanged  -> {"cid":42,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  fixed       setting survives a power cycle  -> {"cid":43,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  fixed       reset to defaults gives QoS 1  -> {"cid":45,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+
+[T5-01/02] Mains removed while cooking: time until the stove UI switches off
+  ok          legacy board (PB2 floats high): I2C detection as before  -> 1170 ms
+  fixed       board with 5V detect on PB2: faster  -> 219 ms (legacy 1170 ms)
+  ok          session closed and stored on mains loss  -> 1
+
+[T5-05] Soak: 250 cooking cycles with a bad network, mains cuts and power cuts at random points
+              339 sessions written to flash, 258 publishes, 81 power cuts armed (78 fired), 2 mains cuts, 78 MCU resets
+  ok          power cuts actually hit flash operations  -> 78 of 81 armed
+  ok          enough sessions were produced  -> 339
+  fixed       every session reached the broker or still waits in flash (a lone block waits for ncb = 2)  -> 1 of 339 not delivered, 1 left in flash
+  ok          no hardfault  -> 0
+  ok          no write onto non-erased flash  -> 0
+
+[T6-01] MQTT session lost with no URC, then stove off with sessions: no ERROR loop, uploaded on next connect
+  ok          stove on, MQTT connected
+  fixed       at most one AT+CMQTTTOPIC ERROR after the session is gone  -> 0 errors
+  ok          sessions kept in flash  -> stored 2
+  ok          firmware no longer thinks it is connected  -> state 2
+  ok          reconnects on the next stove-on
+  fixed       sessions delivered after reconnect  -> cook msgs 1, stored 0
+
+[T6-02] +CMQTTCONNLOST while cooking: firmware reconnects, no AT+CMQTTTOPIC ERROR
+  ok          stove on, MQTT connected
+  fixed       reconnected while the stove is on  -> connects 1 -> 2, state 4
+  fixed       no AT+CMQTTTOPIC ERROR  -> 0 errors
+  fixed       sessions delivered  -> stored 0
+
+[T6-03] Stove switched off before MQTT connects (sessions in flash): no AT+CMQTTTOPIC sent
+  fixed       no publish attempted without a connection  -> 0 AT+CMQTTTOPIC errors
+  ok          sessions kept in flash  -> stored 2
+
+[T7-00] Documented nested "data":{...} form (all pu/lb/qos examples in the command doc)
+  FAIL        pu with data object answered and applied  -> no response
+  FAIL        lb with data object answered  -> no response
+  FAIL        qos with data object answered and applied  -> no response
+  FAIL        keepAlive from the data-object pu is in effect  -> {"cid":1002,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          no fault, stove unaffected
+
+[T7-01] pu: each option on its own is applied and echoed in params
+  ok          cid 1001: ok:true and "ka":300  -> {"cid":1001,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1002: ok:true and "ps":1  -> {"cid":1002,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1003: ok:true and "pm":"essential"  -> {"cid":1003,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1004: ok:true and "cs":"always_on"  -> {"cid":1004,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"always_on","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1005: ok:true and "cs":"once"  -> {"cid":1005,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1006: ok:true and "mpi":3600  -> {"cid":1006,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1007: ok:true and "CEM":"1X1X0"  -> {"cid":1007,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"1X1X0","ncb":2,"qos":1}}
+  ok          cid 1008: ok:true and "ncb":5  -> {"cid":1008,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"1X1X0","ncb":5,"qos":1}}
+  ok          cid 1009: ok:true and "qos":0  -> {"cid":1009,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"1X1X0","ncb":5,"qos":0}}
+  ok          cid 1010: ok:true and "CEM":"1X0X0"  -> {"cid":1010,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"1X0X0","ncb":5,"qos":0}}
+  ok          cid 1011: ok:true and "CEM":"0X0X0"  -> {"cid":1011,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"essential","cs":"once","mp":10,"mpi":3600,"CEM":"0X0X0","ncb":5,"qos":0}}
+
+[T7-02] pu: multi-parameter profiles, mixed value types, options at the root
+  ok          low-data profile applied  -> {"cid":1101,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"essential","cs":"once","mp":10,"mpi":86400,"CEM":"1X0X1","ncb":2,"qos":1}}
+  ok          field-debug profile applied  -> {"cid":1102,"ok":true,"sid":542530001,"params":{"ka":120,"ps":1,"pm":"all","cs":"always_on","mp":10,"mpi":600,"CEM":"1X0X1","ncb":2,"qos":1}}
+  ok          numeric strings and 0/1 accepted  -> {"cid":1103,"ok":true,"sid":542530001,"params":{"ka":900,"ps":1,"pm":"all","cs":"always_on","mp":10,"mpi":600,"CEM":"1X0X0","ncb":3,"qos":1}}
+  ok          option at the message root (no data object)  -> {"cid":1104,"ok":true,"sid":542530001,"params":{"ka":300,"ps":1,"pm":"all","cs":"always_on","mp":10,"mpi":600,"CEM":"1X0X0","ncb":3,"qos":1}}
+  ok          keepAlive lower bound 10 accepted  -> {"cid":1105,"ok":true,"sid":542530001,"params":{"ka":10,"ps":1,"pm":"all","cs":"always_on","mp":10,"mpi":600,"CEM":"1X0X0","ncb":3,"qos":1}}
+  ok          upper bounds accepted (86400 s, 10 blocks, QoS 2)  -> {"cid":1106,"ok":true,"sid":542530001,"params":{"ka":86400,"ps":1,"pm":"all","cs":"always_on","mp":10,"mpi":600,"CEM":"1X0X0","ncb":10,"qos":2}}
+
+[T7-03] pu: invalid values rejected with ok:false, stored values unchanged
+  ok          cid 1201 (keepAlive below 10): ok:false, "ka":600 kept  -> {"cid":1201,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1202 (keepAlive above 86400): ok:false, "ka":600 kept  -> {"cid":1202,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1203 (payloadMode is case-sensitive): ok:false, "pm":"all" kept  -> {"cid":1203,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1204 (unknown connStrategy): ok:false, "cs":"on_demand" kept  -> {"cid":1204,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1205 (persistentFlag 2): ok:false, "ps":0 kept  -> {"cid":1205,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1206 (numCookBlock 0): ok:false, "ncb":2 kept  -> {"cid":1206,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1207 (qos 3): ok:false, "qos":1 kept  -> {"cid":1207,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1208 (sendMeta "yes"): ok:false, "CEM":"1X1X1" kept  -> {"cid":1208,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1209 (metaFreqHz 0): ok:false, "mpi":86400 kept  -> {"cid":1209,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1210 (no recognised option): ok:false, "ka":600 kept  -> {"cid":1210,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1213 (numCookBlock 11): ok:false, "ncb":2 kept  -> {"cid":1213,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          cid 1214 (metaIntervalS 0): ok:false, "mpi":86400 kept  -> {"cid":1214,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          rp after all rejections: stored parameters still at defaults  -> {"cid":1290,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+
+[T7-04] Command envelope: string cid dropped, repeated cid ignored, unknown command answered ok:false
+  ok          cid as a string: no response
+  ok          cid as a string: nothing applied  -> {"cid":1300,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          first send of cid 1301 applied  -> {"cid":1301,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          same cid sent again: no second response  -> 1 response(s)
+  ok          same cid sent again: second value (400) not applied  -> {"cid":1302,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          unknown command type answered ok:false  -> {"cid":1303,"ok":false,"sid":542530001}
+  ok          command over 320 bytes dropped without a fault  -> no response, hardfaults 0
+  ok          next command after the oversize one still answered  -> {"cid":1305,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+
+[T7-05] pu survives a power cycle; rd restores defaults; rp reads back from flash
+  ok          pu accepted  -> {"cid":9002,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"essential","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":4,"qos":1}}
+  ok          keepAlive written to flash  -> flash word 300
+  ok          values present after the power cycle  -> {"cid":9003,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"essential","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":4,"qos":1}}
+  ok          rd: ok:true, no params in the reply  -> {"cid":9007,"ok":true,"sid":542530001}
+  ok          rp after rd: all defaults  -> {"cid":9008,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          rd keeps the ICCID fold (mid)  -> d9782c62898d7039 -> d9782c62898d7039
+
+[T7-06] mr: meta sent on request; essential mode after pu payloadMode
+  ok          mr answered ok:true  -> {"cid":6001,"ok":true,"sid":542530001}
+  ok          exactly one more meta delivered  -> 1 -> 2
+  info        mr with sendMeta=false  -> 1 meta delivered
+
+[T7-07] qos: the three documented message forms
+  ok          data as a bare number  -> {"cid":2001,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  ok          qos key at the root (2)  -> {"cid":2002,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":2}}
+  ok          key at the root  -> {"cid":2003,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          -1 rejected, value kept  -> {"cid":2004,"ok":false,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+
+[T7-08] lb: power cap clamps a running zone, blocks higher levels, and expires
+  ok          left plate cooking at level 9  -> power 9
+  ok          lb accepted  -> {"cid":3001,"ok":true,"sid":542530001}
+  ok          running zone clamped down at once  -> power 9 -> 5
+  ok          level 9 pressed during the cap: stays at the cap  -> power 5
+  ok          after the 120 s window level 9 is allowed again  -> power 9 (uncapped 9)
+  ok          lb with a bare number (default 60 s)  -> {"cid":3003,"ok":true,"sid":542530001}
+  ok          default duration: capped, then free again after about 60 s  -> power 8 during, 9 after
+  ok          maxPower 11 rejected  -> {"cid":3004,"ok":false,"sid":542530001}
+  ok          negative duration rejected  -> {"cid":3005,"ok":false,"sid":542530001}
+
+[T7-09] gr: accepted while cooking, runs only 5 s after stove OFF, modem power-cycled, reconnects
+  ok          ok:true at once, no params  -> {"cid":9009,"ok":true,"sid":542530001}
+  ok          nothing happens while cooking (60 s)  -> modem power-offs 0, state 2
+  ok          modem powered off once and back on  -> offs 1, ons 1, powered 1
+  ok          not before 5 s in OFF  -> 7334 ms after OFF
+  ok          sessions stored while cooking were uploaded while on  -> delivered 2
+  ok          blocks stored at OFF (2 + the cook closed at OFF) kept through the modem reboot  -> stored 3
+  ok          no MCU reset, no fault  -> resets 0 -> 0
+  ok          runs once only (request cleared)  -> offs 1
+  ok          next stove ON reconnects to MQTT
+  ok          kept blocks uploaded after the reconnect  -> stored 0, delivered 5
+
+[T7-10] gr: waits for a cook publish that is already written and still waiting for its PUBACK
+  ok          gr queued  -> {"cid":9020,"ok":true,"sid":542530001}
+  ok          gr ran  -> offs 1
+  ok          modem not rebooted before the PUBACK arrived  -> reboot 27630 ms after the publish (PUBACK at 25000 ms)
+  ok          no session lost to the modem reboot  -> stored 1, delivered 2
+
+[T7-11] fr: queued while cooking; at OFF erases all blocks, default params, keeps serial/key/ICCID fold, MCU reset
+  ok          non-default parameters set  -> {"cid":9101,"ok":true,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"essential","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":5,"qos":1}}
+  ok          ok:true at once  -> {"cid":9010,"ok":true,"sid":542530001}
+  ok          cooking not interrupted  -> state 2, resets 0
+  ok          MCU reset after stove OFF  -> 6879 ms after OFF
+  ok          not before 5 s in OFF  -> 6879 ms
+  ok          all stored blocks erased (including not-uploaded ones)  -> stored 0
+  ok          serial ID unchanged  -> 542530001
+  ok          secret key unchanged  -> ffffffff.. -> ffffffff..
+  ok          ICCID fold (mid) unchanged
+  ok          keepAlive back to 600 in flash  -> 600
+  ok          no fr error logged
+  ok          no fault
+  ok          boot meta sent once after the reset  -> 1
+  ok          rp shows the defaults  -> {"cid":9012,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          fr ran once only  -> resets +1
+
+[T7-12] fr: a power cut before stove OFF drops the queued request (RAM only)
+  ok          fr queued  -> {"cid":9202,"ok":true,"sid":542530001}
+  ok          no factory reset after the power cut  -> resets +0
+  ok          blocks and parameters kept  -> stored 2, ka 300
+
+[T7-13] gr + fr queued together: gr runs first, then fr
+  ok          both ran  -> modem power-offs 1, MCU resets +1
+  ok          gr before fr  -> gr logged, fr logged
+
+[T7-14] fw + fr queued: the update runs, fr is dropped by the bootloader hand-over
+  ok          update handed over to the bootloader  -> entries 1
+  ok          fr did not run first
+  ok          parameters untouched  -> ka 300
+
+[T7-15] Documented caveats (doc section 8): still behaving as written?
+  KNOWN       8.1 failed pu leaves earlier options applied in RAM  -> {"cid":7001,"ok":false,"sid":542530001,"params":{"ka":300,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  ok          8.1 rp rolls RAM back to the stored value  -> {"cid":7002,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":1}}
+  KNOWN       8.3 metaFreqHz overrides metaIntervalS (0.5 Hz -> 2 s)  -> {"cid":7003,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":2,"CEM":"1X1X1","ncb":2,"qos":1}}
+  KNOWN       8.2 metaFreqHz 2 sets the meta interval to 0 s  -> {"cid":7004,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":0,"CEM":"1X1X1","ncb":2,"qos":1}}
+  info        meta payloads in the 66 s after metaFreqHz 2  -> 13 (data-budget risk if this reaches the field)
+  KNOWN       8.4 non-numeric string goes through atoi ("abc" -> QoS 0)  -> {"cid":7006,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  KNOWN       8.4 fractional numbers truncated (600.9 -> 600)  -> {"cid":7007,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+  KNOWN       8.5 persistentFlag with its current value returns ok:true  -> {"cid":7008,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2,"qos":0}}
+
+[T8-01] Upload rule, payload 'all', strategy on_demand
+  ok          4 stored blocks uploaded while on (Idle), store empty  -> delivered 4 single + 0 aggregated, stored 0
+  ok          nothing published while off (5 min)  -> 0 publish(es) while off
+  ok          blocks stay in flash  -> stored 3
+  ok          uploaded at the next stove ON  -> delivered 7, stored 0
+  ok          no flash rule violation, no fault
+
+[T8-02] Upload rule, payload 'essential', strategy on_demand
+  ok          4 stored blocks uploaded while on (Idle), store empty  -> delivered 0 single + 4 aggregated, stored 0
+  ok          nothing published while off (5 min)  -> 0 publish(es) while off
+  ok          blocks stay in flash  -> stored 3
+  ok          uploaded at the next stove ON  -> delivered 7, stored 0
+  ok          no flash rule violation, no fault
+
+[T8-03] Upload rule, payload 'all', strategy always_on
+  ok          4 stored blocks uploaded while on (Idle), store empty  -> delivered 4 single + 0 aggregated, stored 0
+  ok          nothing published while off (5 min)  -> 0 publish(es) while off
+  ok          blocks stay in flash  -> stored 3
+  ok          uploaded at the next stove ON  -> delivered 7, stored 0
+  ok          no flash rule violation, no fault
+
+[T8-04] Upload rule, payload 'essential', strategy always_on
+  ok          4 stored blocks uploaded while on (Idle), store empty  -> delivered 0 single + 4 aggregated, stored 0
+  ok          nothing published while off (5 min)  -> 0 publish(es) while off
+  ok          blocks stay in flash  -> stored 3
+  ok          uploaded at the next stove ON  -> delivered 7, stored 0
+  ok          no flash rule violation, no fault
+
+[T8-05] Upload rule, strategy once: first ON of the day uploads; nothing while off; next day uploads the rest
+  ok          first ON of the day: uploaded while on  -> delivered 4, stored 0
+  ok          nothing published while off; blocks stay  -> 0 publish(es), stored 3
+  ok          second ON the same day: no connection, blocks stay  -> connects 1 -> 1, stored 3
+  FAIL        next day: uploaded while on  -> delivered 4, stored 3
+
+[T8-06] Stove OFF while a chunk waits for its PUBACK: that chunk completes and is erased, nothing new starts
+  ok          only the chunk already written went out  -> 1 cook publishes
+  ok          its PUBACK erased exactly its 2 blocks; 4 stay  -> delivered 2, stored 4
+  ok          rest uploaded at the next ON, each block once  -> delivered 6, stored 0
+
+[T8-07] Publish fails just after stove OFF: no retry while off, blocks kept, sent at the next ON
+  ok          no retry while the stove is off (15 min)  -> 1 cook publishes
+  ok          blocks kept  -> stored 2
+  ok          sent at the next ON  -> delivered 2, stored 0
+
+[T8-08] One block stored (ncb = 2): waits while on; uploads once a second block is stored
+  ok          a single block is held back  -> 0 publish(es), stored 1
+  ok          both sent once the second arrives  -> delivered 2, stored 0
+
+[T8-09] Upload continues while a power-board error is shown during cooking
+  info        error 5 on display: yes, FSM state 2 (STATE_ERROR = 3 is never entered)
+  ok          blocks uploaded while the error is shown  -> delivered 2, stored 0
+
+[T8-10] Strategy once with sendMeta off: stored blocks are uploaded at the first ON of the day
+  ok          once + sendMeta off applied (saved to flash)  -> {"cid":8101,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"once","mp":10,"mpi":86400,"CEM":"1X1X0","ncb":2,"qos":1}}
+  FAIL        blocks uploaded while on  -> delivered 0, stored 4, connects 2
+
+Summary: 249 passed, 10 failed
+exit=1

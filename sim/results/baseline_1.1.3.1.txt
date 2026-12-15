@@ -1,0 +1,187 @@
+eCook3 simulation, firmware under test: 1.1.3.1 baseline (unmodified)
+
+[R-01] Meta payload when the modem's OK to AT+CMQTTPUB is slow (80 ms)
+  ok          stove on, MQTT connected
+  REPRODUCED  meta delivered exactly once in 2 min  -> 120 identical meta payloads reached the broker
+
+[R-02] Meta payload when +CMQTTPUB never arrives (PUBACK lost) for 30 min
+  ok          stove on, MQTT connected
+  note        baseline marks meta sent on AT OK: 1 sent, never confirmed
+  REPRODUCED  after a real PUBACK meta is sent once more and then stops  -> before 1, after ack 1, 5 min later 1
+
+[R-03] Cook chunk dropped by the network while a slow meta PUBACK arrives
+  ok          meta published first
+  REPRODUCED  session is still in flash because it never reached the broker  -> stored 0, delivered 0 (DATA LOST)
+
+[R-04] Cook chunk when +CMQTTPUB never arrives: resends carry the same mid
+  ok          sessions kept in flash while unacknowledged  -> stored 2
+  ok          resent, bounded (5 tries then 600 s back-off)  -> 5 sends in 8 min
+  REPRODUCED  every resend has the same mid, so the backend can drop duplicates  -> mid first '' last ''
+
+[R-05] Error payload when the publish cannot be written (broker link silently down)
+  REPRODUCED  errors still queued after the failed publish  -> queued 0, delivered 0 (ERRORS LOST)
+
+[T1-ERR] Error payload: removed from the queue only after +CMQTTPUB: 0,0
+  REPRODUCED  kept while no PUBACK  -> queued 0
+  ok          removed after PUBACK  -> queued 0, delivered 1
+
+[T1-03] Normal upload: 4 sessions, 2 per message, good network
+  ok          2 cooking messages delivered  -> 2
+  ok          flash empty after the acks  -> stored 0
+  ok          one meta  -> 1
+  ok          modem sent to sleep (AT+CSCLK=2) after upload  -> 2
+  ok          no flash rule violation, no hardfault
+
+[T1-10] mid in the cooking payload equals the reference FNV-1a 64 calculation
+  REPRODUCED  mid matches reference (serial, stored ICCID, onT, offT, watts, pan)  -> {"devID":{"sn":"542530001","FW":"1.1.3.1"},"ts":1796553054,"Cook":[{"pan":"L","onT":1796501200,"offT":1796501520,"pwr":600,"pwrC":53.33,"Pg":81.78},{"pan":"R","onT":1796501800,"offT":1796502130,"pwr":700,"pwrC":64.17,"Pg":84.33}]}
+
+[T1-11/13/14] mid is stable across an MCU reset; ICCID stays frozen; SIM swap changes it
+  REPRODUCED  same mid after power cycle with ICCID unreadable (stored value used)  -> '' vs ''
+  REPRODUCED  SIM swap: new ICCID stored, mid changes and matches the reference  -> ''
+
+[T1-15] mid when the ICCID was never read uses 0
+  REPRODUCED  mid matches reference with ICCID fold 0 or the stored ICCID  -> {"devID":{"sn":"542530001","FW":"1.1.3.1"},"ts":1796553043,"Cook":[{"pan":"L","onT":1796500000,"offT":1796500300,"pwr":300,"pwrC":25.00,"Pg":76.67},{"pan":"R","onT":1796500600,"offT":1796500910,"pwr":400,"pwrC":34.44,"Pg":79.22}]}
+
+[T1-05] Meta: once per boot, then not again until the interval
+  ok          one meta in the first boot, none on a second cooking session  -> 1 then 1
+  ok          one more meta after an MCU reset  -> 2
+
+[T1-18] Command 'rp': response published on resp/<serial>, commands wait for publishes
+  ok          response delivered  -> {"cid":7,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2}}
+  ok          two commands in a row both answered  -> cid8 yes, cid9 yes
+  ok          parameter applied
+
+[R-06] Session store and the option-byte page (0x1FC00)
+  REPRODUCED  full store ends before the option-byte page  -> 1420 sessions, store ends at 0x1FEF0
+  REPRODUCED  nothing left behind in the option-byte page after a full erase  -> word at 0x1FC04 = 0x40800000
+  REPRODUCED  refilling the store never programs a slot that was not erased  -> 74 writes onto non-erased flash (corrupt records)
+
+[R-07] Store full: two more cooking sessions, then upload everything
+  REPRODUCED  no hardfault when a session ends with the store full  -> 1 hardfault(s): HardFault: erase of option-byte page 0x1FC00
+  REPRODUCED  last slot holds an aggregate of 3 sessions (the old last one + 2 new), nothing overwritten  -> last record pan 'R', count field 1797351750, total secs 1797351400
+  ok          count stays at the limit  -> 1420
+  REPRODUCED  first upload is the aggregate in essential format  -> none
+  REPRODUCED  every session accounted for at the broker  -> 0 single + 0 in aggregate = 0 of 1422 cooked
+  ok          no write onto non-erased flash  -> 0
+
+[T2-01] Upload order: newest session first
+  REPRODUCED  first message starts with the newest session  -> first onT 1796500000, newest is 1796503000
+  ok          all 6 delivered, store empty
+
+[T2-02] Second chunk gets no PUBACK: only the acknowledged chunk is erased
+  ok          4 of 6 sessions still stored  -> 4
+  ok          after the network recovers everything is delivered  -> stored 0, delivered 6
+
+[T2-NEW] A session is stored while a chunk waits for its PUBACK
+  ok          all 3 sessions delivered once, none deleted unsent  -> delivered 3, stored 0
+
+[T2-03] Power cut at each of the first 48 flash operations after a PUBACK (6 sessions stored)
+              cut after  0 flash operations: delivered 6 of 6, left in flash 0
+              cut after  1 flash operations: delivered 3 of 6, left in flash 0
+              cut after  2 flash operations: delivered 4 of 6, left in flash 0
+              cut after  3 flash operations: delivered 4 of 6, left in flash 0
+              cut after  4 flash operations: delivered 4 of 6, left in flash 0
+              cut after  5 flash operations: delivered 4 of 6, left in flash 0
+              cut after  6 flash operations: delivered 4 of 6, left in flash 0
+              cut after  7 flash operations: delivered 5 of 6, left in flash 0
+              cut after  8 flash operations: delivered 5 of 6, left in flash 0
+              cut after  9 flash operations: delivered 5 of 6, left in flash 0
+              cut after 10 flash operations: delivered 5 of 6, left in flash 0
+              cut after 11 flash operations: delivered 5 of 6, left in flash 0
+              cut after 12 flash operations: delivered 6 of 6, left in flash 0
+              cut after 13 flash operations: delivered 6 of 6, left in flash 0
+              cut after 14 flash operations: delivered 6 of 6, left in flash 0
+              cut after 15 flash operations: delivered 6 of 6, left in flash 0
+              cut after 16 flash operations: delivered 6 of 6, left in flash 0
+              cut after 17 flash operations: delivered 7 of 6, left in flash 0
+              cut after 18 flash operations: delivered 7 of 6, left in flash 0
+              cut after 19 flash operations: delivered 7 of 6, left in flash 0
+              cut after 20 flash operations: delivered 7 of 6, left in flash 0
+              cut after 21 flash operations: delivered 7 of 6, left in flash 0
+              cut after 22 flash operations: delivered 2 of 6, left in flash 0
+              cut after 23 flash operations: delivered 6 of 6, left in flash 0
+              cut after 24 flash operations: delivered 5 of 6, left in flash 0
+              cut after 25 flash operations: delivered 6 of 6, left in flash 0
+              cut after 26 flash operations: delivered 6 of 6, left in flash 0
+              cut after 27 flash operations: delivered 6 of 6, left in flash 0
+              cut after 28 flash operations: delivered 6 of 6, left in flash 0
+              cut after 29 flash operations: delivered 6 of 6, left in flash 0
+              cut after 30 flash operations: delivered 7 of 6, left in flash 0
+              cut after 31 flash operations: delivered 7 of 6, left in flash 0
+              cut after 32 flash operations: delivered 7 of 6, left in flash 0
+              cut after 33 flash operations: delivered 7 of 6, left in flash 0
+              cut after 34 flash operations: delivered 7 of 6, left in flash 0
+              cut after 35 flash operations: delivered 4 of 6, left in flash 0
+              cut after 36 flash operations: delivered 6 of 6, left in flash 0
+              cut after 37 flash operations: delivered 7 of 6, left in flash 0
+              cut after 38 flash operations: delivered 7 of 6, left in flash 0
+              cut after 39 flash operations: delivered 7 of 6, left in flash 0
+              cut after 40 flash operations: delivered 7 of 6, left in flash 0
+              cut after 41 flash operations: delivered 7 of 6, left in flash 0
+              cut after 42 flash operations: delivered 7 of 6, left in flash 0
+              cut after 43 flash operations: delivered 7 of 6, left in flash 0
+              cut after 44 flash operations: delivered 7 of 6, left in flash 0
+              cut after 45 flash operations: delivered 7 of 6, left in flash 0
+              cut after 46 flash operations: delivered 7 of 6, left in flash 0
+              cut after 47 flash operations: delivered 7 of 6, left in flash 0
+              48 runs, power actually cut in 48 of them
+  ok          device always recovers: no hardfault, store drains afterwards  -> hardfaults 0, runs with sessions stuck 0
+  REPRODUCED  no session lost in any run  -> worst case 4 of 6 sessions lost
+
+[T2-CNT] Session counter word erased by a power cut (reads 0xFFFFFFFF) with sessions stored
+  REPRODUCED  count rebuilt from the store at boot  -> count after reboot 0 (5 sessions are in flash)
+
+[T2-ESS] Essential mode: one aggregate, sessions stored during the ACK wait are kept
+  ok          aggregate of 4 delivered  -> 4 sessions in aggregates
+  REPRODUCED  the session stored during the wait is not erased unsent  -> in aggregates 4, still stored 0
+
+[T3-01] Firmware update with a complete image file
+  ok          fw command acknowledged on resp/<serial>
+  ok          application hands over to the bootloader with a complete file  -> bootloader entries 1
+
+[R-08] Firmware download is cut short (file on the modem has no end-of-file record)
+  REPRODUCED  application refuses the file and keeps running  -> bootloader entered 1 time(s): it erased the application and can never finish (unit shows ---- until a good file arrives)
+
+[R-09] Firmware update requested while 6 cooking sessions are still stored
+  REPRODUCED  sessions are uploaded before the bootloader erases the application area  -> bootloader entered with 4 session(s) in flash (erased), 2 delivered
+  ok          sessions accounted for  -> delivered 2
+
+[T3-02] Update requested, sessions stored, but uploads get no PUBACK
+  REPRODUCED  update waits, sessions stay in flash  -> bootloader entries 1, stored 0
+
+[R-10] Pot lifted for 3 s while cooking (power board reports E0)
+  REPRODUCED  no E0 on the display during a 3 s lift  -> display error code 0
+  REPRODUCED  cooking continues as one session  -> 2 session record(s) for one cook
+
+[T4-08] Pot removed for 9 s: E0 is raised after about 5 s; other errors are not delayed
+  ok          E0 shown  -> after 1 ms
+  REPRODUCED  shown about 5 s after the pot was removed  -> 1 ms
+  ok          error 5 (glass temperature) shown at once  -> after 1 ms
+
+[R-11] Strategy 'once': second cooking session on the same day
+  ok          first session of the day: connected once, session uploaded  -> connects 1, delivered 1
+  REPRODUCED  second session the same day does not connect; its data stays stored  -> MQTT connects 2, stored 0
+  ok          next day: connects and uploads everything  -> connects 3, delivered 3, stored 0
+
+[T4-04] Strategy 'once' without a valid epoch behaves like on_demand
+  ok          every session connects and uploads  -> connects 1 -> 2, stored 0
+
+[T4-11] OTA command 'qos'
+  REPRODUCED  accepted, response carries the new value  -> {"cid":41,"ok":false,"sid":542530001}
+  REPRODUCED  next cooking publish uses QoS 0  -> AT+CMQTTPUB=0,1,60
+  REPRODUCED  setting survives a power cycle  -> {"cid":43,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2}}
+  REPRODUCED  reset to defaults gives QoS 1  -> {"cid":45,"ok":true,"sid":542530001,"params":{"ka":600,"ps":0,"pm":"all","cs":"on_demand","mp":10,"mpi":86400,"CEM":"1X1X1","ncb":2}}
+
+[T5-01/02] Mains removed while cooking: time until the stove UI switches off
+  ok          legacy board (PB2 floats high): I2C detection as before  -> 1170 ms
+  REPRODUCED  board with 5V detect on PB2: faster  -> 1170 ms (legacy 1170 ms)
+  ok          session closed and stored on mains loss  -> 1
+
+[T5-05] Soak: 250 cooking cycles with a bad network, mains cuts and power cuts at random points
+              557 sessions written to flash, 1825 publishes, 22 power cuts armed, 1 mains cuts, 20 MCU resets
+  ok          enough sessions were produced  -> 557
+  REPRODUCED  every session written to flash reached the broker  -> 41 of 557 never delivered, 0 left in flash
+  ok          no hardfault  -> 0
+  ok          no write onto non-erased flash  -> 0
+
+Baseline summary: 71 expectations as predicted (issues reproduced / common checks ok), 0 not as predicted
