@@ -33,7 +33,7 @@ u8  I2C1_slave_Rxbuffer[16];
 
 volatile uint8_t i2c1_master_connected = 0;
 volatile u16 Enter_Sleep_Mode_IIC1_Cnt = 0;
-bool i2c1_master_off = true;
+volatile bool i2c1_master_off = true;
 
 //-----------------------------------------------------------------------------
 void I2C1_Init(void)
@@ -74,6 +74,7 @@ void I2C1_Configuration(void)
   CKCUClock.Bit.I2C1         = 1;
   CKCUClock.Bit.AFIO         = 1;
   CKCUClock.Bit.I2C1_SCL_CLK = 1;
+  // cppcheck-suppress redundantAssignment ; SCL and SDA share a port today, keep both for pin remaps
   CKCUClock.Bit.I2C1_SDA_CLK = 1;
   CKCU_PeripClockConfig(CKCUClock, ENABLE);
 

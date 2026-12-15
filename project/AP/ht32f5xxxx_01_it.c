@@ -102,7 +102,6 @@ void HardFault_Handler(void)
     // Fallback in case reset fails (e.g., due to hardware failure)
     while (1) {
 			NVIC_SystemReset();
-			break;
     }
 }
 

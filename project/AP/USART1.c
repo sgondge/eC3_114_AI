@@ -94,16 +94,16 @@ void USART1_IRQHandler(void)
 int USART1_getchar(void)
 {
 		//functionStatus = 132;
-	uint8_t c; // really only need this for debug but optimiser means it probably wont make any difference
+	uint8_t ch; // really only need this for debug but optimiser means it probably wont make any difference
   if(!rxd_scomm1.cnt)
     return -1;
 
 	NVIC_DisableIRQ(USART1_IRQn);
 	rxd_scomm1.cnt--;  
 	NVIC_EnableIRQ(USART1_IRQn);
-	c = rxd_scomm1.buffer[rxd_scomm1.read_pt];
+	ch = rxd_scomm1.buffer[rxd_scomm1.read_pt];
 	rxd_scomm1.read_pt = (rxd_scomm1.read_pt + 1) % USART1_BUF_SIZE;
-	return (int) c;
+	return (int) ch;
 }
 
 // get space in TX buffer

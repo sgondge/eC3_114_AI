@@ -77,10 +77,6 @@ static bool apply_options(const OptionSpec* specs, size_t n_specs,
     return ok;
 }
 													
-typedef struct {
-    int _unused;
-} FWContext;
-
 static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)err; (void)err_sz;
     cJSON* d = data ? data : cJSON_GetObjectItemCaseSensitive(root, "data");

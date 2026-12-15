@@ -64,7 +64,7 @@
 
 
 
-extern u8 touchkey, scanKey;//Li's change
+extern volatile u8 touchkey, scanKey;//Li's change
 
 extern volatile u8 Start_Caculate_Time_Flag;
 

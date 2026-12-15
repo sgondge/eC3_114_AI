@@ -30,8 +30,8 @@
 
 //-----------------------------------------------------------------------------
 extern vu32 rtc_ct;
-extern unsigned long epoch_time;
-extern uint16_t shutoff;
+extern volatile unsigned long epoch_time;
+extern volatile uint16_t shutoff;
 //-----------------------------------------------------------------------------
 void RTC_Configuration(void);
 void RTC_For_WakeUp_Configuration(void);

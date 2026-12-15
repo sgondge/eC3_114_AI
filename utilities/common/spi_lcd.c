@@ -467,7 +467,7 @@ void LCD_StringLineDisplay(u32 Line_Num, char *Sptr)
   u16 reference_column = 0;
 
   /* Send character by character on LCD                                                                     */
-  while ((*Sptr != 0) & (i < 20))
+  while ((*Sptr != 0) && (i < 20))
   {
     LCD_CharDisplay(Line_Num, reference_column, *Sptr);
     /* Increment the column position by 16, because character is size of 16x24                              */
@@ -490,7 +490,7 @@ void LCD_StringLineDisplay(u32 Line_Num, char *Sptr)
 void LCD_CharDraw(u32 X_Location, u32 Y_Location, u16 *Cptr)
 {
   u32 xid = X_Location;
-  u32 i = 0, j = 0;
+  u32 i, j;
 
   LCD_StarterSet(X_Location, Y_Location);
 
@@ -634,9 +634,9 @@ void LCD_RectDraw(u32 X_Location, u32 Y_Location, u32 Height, u32 Width)
 void LCD_PicDraw(u8 X_Location, u16 Y_Location, u8 Height, u16 Width, uc8 *Pptr)
 {
   u32 xid = 0;
-  u32 ImgAdds = 0;
+  u32 ImgAdds;
   u32 yid = 0;
-  u32 i = 0, j = 0, color = 0;
+  u32 i, j, color;
 
   xid = Height + X_Location;
   yid = Y_Location;

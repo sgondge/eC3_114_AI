@@ -40,6 +40,7 @@ int (*cliAbortableFunctionPtr)(uint8_t step, uint32_t cafTicks) = NULL; // this 
 // Option structure
 typedef struct {
     const char *optionLong;
+    // cppcheck-suppress unusedStructMember ; help text kept in the command table
     const char *description;
 		const char optionShort;
 } option_t;
@@ -221,7 +222,7 @@ char* asciiToBinary(char* numericStr, int* value) {
 		return numericStr;
 	}
 	else { // test for 0x 
-		if ((numericStr[0] == '0') &&((numericStr[0] == 'x') || (numericStr[0] == 'X'))) {
+		if ((numericStr[0] == '0') && ((numericStr[1] == 'x') || (numericStr[1] == 'X'))) {
 			base = 16; //its hex
 			p=numericStr + 2;
 		}
@@ -229,6 +230,7 @@ char* asciiToBinary(char* numericStr, int* value) {
 			p = numericStr;
 		}
 	}
+	*value = 0; /* callers pass uninitialised ints */
 	while (*p) {
 		*value *= base;
 		c = toupper(*p++);
@@ -319,7 +321,7 @@ void gpio_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, ch
 	int value;
 	char shortOption;
 	bool output = false;
-	bool input = false;
+	bool isInput = false;
 	char port;
 	
   for (int i = 1; i < num_args; i++) {
@@ -365,7 +367,7 @@ void gpio_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, ch
 							asciiToBinary(p+2, &value);
 							break;
 						case 'i':
-							input=true;
+							isInput=true;
 							break;
 						case 'b': //syntax -b[0xbit][=[0x]nnnn]
 							value=0;
@@ -373,7 +375,7 @@ void gpio_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, ch
 							p=asciiToBinary(p, &pin);
 							if ((p = skipWhitespace(p)) != NULL ) {
 								if (*p != '=') {// read the bit
-									input=true;
+									isInput=true;
 								}
 								else {// get set or reset 
 									if (*(p+1) == '1') {
@@ -416,7 +418,7 @@ void gpio_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, ch
 			}
 		}
 	}
-	if (input) {
+	if (isInput) {
 		if (pin == -1) {
 			my_fprintf (thisUsart, "\n port %c = output bits 0x%x input bits 0x%x\n",port, portBase->DOUTR, portBase->DINR);
 		}
@@ -611,7 +613,7 @@ void gsm_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, cha
 						}
 							break;
 						case 't': //enable UART to UART bridge
-							printf("%d\n",Emulated_EEPROM_Read_Serial_ID());
+							printf("%u\n",(unsigned int)Emulated_EEPROM_Read_Serial_ID());
 							//printf("time: %ld\n", getEpochTime());
 
 							//printCookingSessionsFromEEPROM();
@@ -1130,7 +1132,8 @@ static void printCookingBlocks(HT_USART_TypeDef *thisUsart) {
 			uint32_t duration = (session.offT > session.onT) ?
 				(uint32_t)(((uint64_t)session.offT - (uint64_t)session.onT > MAX_SESSION_DURATION_SEC) ?
 					MAX_SESSION_DURATION_SEC : (session.offT - session.onT)) : 0U;
-			float pwrC = ((float)duration * POWER_LEVEL[plateIndex][session.pwr]) / 3600.0f;
+			uint16_t lvl = (session.pwr <= 10U) ? session.pwr : 0U;
+			float pwrC = ((float)duration * POWER_LEVEL[plateIndex][lvl]) / 3600.0f;
 			double pg = ((double)session.Ag * (double)session.Vg * (double)duration) / 3600.0;
 			int remaining = (int)sizeof(buf) - written;
 			int n;
@@ -1143,7 +1146,7 @@ static void printCookingBlocks(HT_USART_TypeDef *thisUsart) {
 				session.pan,
 				session.onT,
 				session.offT,
-				POWER_LEVEL[plateIndex][session.pwr],
+				POWER_LEVEL[plateIndex][lvl],
 				pwrC,
 				pg,
 				(i < chunkSize - 1) ? "," : "");
@@ -1296,7 +1299,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									}										
 								}
 								
-								else if (sscanf(input, "led -c%d %s", &idx, &col) == 2){
+								else if (sscanf(input, "led -c%d %c", &idx, &col) == 2){
 									switch(col){
 										case 'r':
 											LEDC_rgbLED(idx, true, false, false);
@@ -1334,7 +1337,8 @@ int cli(HT_USART_TypeDef *thisUsart) {
 										my_fprintf(thisUsart, "\nERROR: count must be > 0\n");
 									} else {
 										uint32_t seed = getEpochTimeRTC();
-										const uint16_t pwr_table[9] = {300, 400, 600, 700, 900, 1100, 1300, 1500, 1600};
+										/* 1.1.4 fix: the record holds the power LEVEL (index into POWER_LEVEL), not watts */
+										const uint16_t pwr_table[9] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 										for (i_d = 0; i_d < num_d; i_d++) {
 											if (idx_d >= (int32_t)COOK_SESSION_MAX_COUNT) {
 												my_fprintf(thisUsart, "\nFlash full at %d/%d, stopped early\n",

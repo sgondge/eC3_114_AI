@@ -444,13 +444,13 @@ void factoryConnHold(void)
 	enterConnState(DISCONNECTED);
 }
 
-void connDelay(uint32_t delay){
+void connDelay(uint32_t delay_s){
 	if (currentState == STATE_FACTORY) {
 		return;
 	}
 	connTriggered = false;
 	conn_devt = device_time;
-	conn_devt_delay = delay;
+	conn_devt_delay = delay_s;
 }
 
 void payloadDelay(void){
@@ -1161,7 +1161,7 @@ void update6Hrs(void) {
 }
 
 void update1Min(void) {
-    snprintf(globalPayload.stat.STL, STL_BUF_SIZE, "%dX%dX%d", nconn, ntimer, nlock);
+    snprintf(globalPayload.stat.STL, STL_BUF_SIZE, "%uX%dX%d", (unsigned int)nconn, ntimer, nlock);
 }
 
 void updatePayload(void) {
@@ -2639,8 +2639,8 @@ void mqttFullTeardown(void){
 }
 
 void subscribeSerial(void){
-    char formattedCommand[10];           
-    sprintf(formattedCommand, "%d", Emulated_EEPROM_Read_Serial_ID());
+    char formattedCommand[11];           
+    snprintf(formattedCommand, sizeof(formattedCommand), "%u", (unsigned int)Emulated_EEPROM_Read_Serial_ID());
 
     sendToGSM("AT+CMQTTSUBTOPIC=0,9,1");
     sendToGSM(formattedCommand);
@@ -2678,8 +2678,8 @@ void subscribeTopic(void) {
 
 // Function to get the length of the Serial ID
 int get_serial_id_length(void) {
-	char serial_id_str[10];
-	snprintf(serial_id_str, sizeof(serial_id_str), "%d", Emulated_EEPROM_Read_Serial_ID());
+	char serial_id_str[11];
+	snprintf(serial_id_str, sizeof(serial_id_str), "%u", (unsigned int)Emulated_EEPROM_Read_Serial_ID());
 	return strlen(serial_id_str);
 }
     
@@ -2835,7 +2835,6 @@ void fwDownload(char data[]) {
         fwUpdate.success = false;
         update_bftm0 = 0;
         file_bftm0 = 0;
-        extern bool updateAnimationActive;
         updateAnimationActive = false;
         buzz(3);
         writeLineToSevenSeg();
@@ -2867,14 +2866,12 @@ void fwDownload(char data[]) {
     int fileWriteTimeout = 0;
     const int maxFileWriteTime = 10000;  // 10 seconds timeout for 184KB file
     const int fileWritePollInterval = 500;
-    bool fileWriteComplete = false;
     
-    while (fileWriteTimeout < maxFileWriteTime && !fileWriteComplete) {
+    while (fileWriteTimeout < maxFileWriteTime) {
         BFTM0_Delay_ms(fileWritePollInterval);
         fileWriteTimeout += fileWritePollInterval;
         rxBuf = (const char *)rxd_comm0.buffer;
         if (strstr(rxBuf, "OK") || strstr(rxBuf, "+HTTPREADFILE:")) {
-            fileWriteComplete = true;
             break;
         }
     }

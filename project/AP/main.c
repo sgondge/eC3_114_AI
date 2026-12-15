@@ -603,7 +603,7 @@ int main() {
 					
 					if(g_clbs_epoch_valid && g_clbs_epoch >= MIN_VALID_EPOCH && g_clbs_epoch <= MAX_VALID_EPOCH){
 						bool current_epoch_invalid = false;
-						if(epoch_time <= 0 || epoch_time < MIN_VALID_EPOCH || epoch_time > MAX_VALID_EPOCH){
+						if(epoch_time == 0 || epoch_time < MIN_VALID_EPOCH || epoch_time > MAX_VALID_EPOCH){
 							current_epoch_invalid = true;
 						} else {
 							snprintf(epochStr, sizeof(epochStr), "%lu", epoch_time);

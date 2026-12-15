@@ -132,7 +132,7 @@ void i2cSlaveSend2( uint8_t* buffer, uint8_t writeLen );
 //-----------------------------------------------------------------------------
 
 extern volatile uint8_t i2c0_master_connected;
-extern bool i2c0_master_off;
+extern volatile bool i2c0_master_off;
 extern volatile bool g_i2c_deep_sleep_active;
 void i2c0_status(void);
 void I2C_LowPowerBusRelease(void);

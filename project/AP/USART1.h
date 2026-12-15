@@ -37,9 +37,9 @@
 typedef struct
 {
   u8 buffer[USART1_BUF_SIZE];
-  u16 write_pt;
-  u16 read_pt;
-  u16 cnt;
+  volatile u16 write_pt;
+  volatile u16 read_pt;
+  volatile u16 cnt;
 }_USART1_STRUCT;
 
 //-----------------------------------------------------------------------------

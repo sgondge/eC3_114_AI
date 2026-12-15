@@ -133,7 +133,7 @@ void I2C1_LowPowerSdaPullUp_Configuration(void);
 
 
 extern volatile uint8_t i2c1_master_connected;
-extern bool i2c1_master_off;
+extern volatile bool i2c1_master_off;
 void i2c1_status(void);
 //extern u8 I2C1_Rx_Data[i2cReadBuf];
 //extern u8 I2C1_Tx_Data[i2cWriteBuf];

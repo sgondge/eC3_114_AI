@@ -545,7 +545,7 @@ void QSPI_FLASH_QuadPageWriteByDMA(u8* WriteBuffer, u32 WriteAddr, u32 NumOfWrit
   ***********************************************************************************************************/
 void SPI_FLASH_BufferWriteBy(u8* WriteBuffer, u32 WriteAddr, u32 NumOfWriteByte, pWriteFunction pSPI_FLASH_PageWriteFun)
 {
-  u8 NumOfSingle = 0, Addr = 0, Count = 0, tmp = 0;
+  u8 NumOfSingle = 0, Addr = 0, Count = 0, tmp;
   u16 NumOfPage = 0;
 
   Addr = WriteAddr % SPI_FLASH_PAGESIZE;

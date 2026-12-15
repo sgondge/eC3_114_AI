@@ -40,7 +40,7 @@
 	void keyScan(void);
 	u16 Key_Task(void);
 	u32 KeyData;
-	u8 touchkey, scanKey;
+	volatile u8 touchkey, scanKey;
 	
 	
 #ifdef  HXT_UART_DEBUG
@@ -71,14 +71,14 @@ extern void  TKL_Set_EnableAllKey(u32 KeySel);
 static void TouchKey_EnableConfiguredKeys(void)
 {
   TKL_Set_EnableAllKey(
-      (USE_KEY00 <<0)|(USE_KEY01<<1 )|(USE_KEY02<<2 )|(USE_KEY03<<3 )|
-      (USE_KEY04 <<4)|(USE_KEY05<<5 )|(USE_KEY06<<6 )|(USE_KEY07<<7 )|
-      (USE_KEY08 <<8)|(USE_KEY09<<9 )|(USE_KEY10<<10)|(USE_KEY11<<11)|
-      (USE_KEY12<<12)|(USE_KEY13<<13)|(USE_KEY14<<14)|(USE_KEY15<<15)|
-      (USE_KEY16<<16)|(USE_KEY17<<17)|(USE_KEY18<<18)|(USE_KEY19<<19)|
-      (USE_KEY20<<20)|(USE_KEY21<<21)|(USE_KEY22<<22)|(USE_KEY23<<23)|
-      (USE_KEY24<<24)|(USE_KEY25<<25)|(USE_KEY26<<26)|(USE_KEY27<<27)|
-      (USE_KEY28<<28)|(USE_KEY29<<29)|(USE_KEY30<<30)|(USE_KEY31<<31)
+      ((u32)USE_KEY00 <<0)|((u32)USE_KEY01<<1 )|((u32)USE_KEY02<<2 )|((u32)USE_KEY03<<3 )|
+      ((u32)USE_KEY04 <<4)|((u32)USE_KEY05<<5 )|((u32)USE_KEY06<<6 )|((u32)USE_KEY07<<7 )|
+      ((u32)USE_KEY08 <<8)|((u32)USE_KEY09<<9 )|((u32)USE_KEY10<<10)|((u32)USE_KEY11<<11)|
+      ((u32)USE_KEY12<<12)|((u32)USE_KEY13<<13)|((u32)USE_KEY14<<14)|((u32)USE_KEY15<<15)|
+      ((u32)USE_KEY16<<16)|((u32)USE_KEY17<<17)|((u32)USE_KEY18<<18)|((u32)USE_KEY19<<19)|
+      ((u32)USE_KEY20<<20)|((u32)USE_KEY21<<21)|((u32)USE_KEY22<<22)|((u32)USE_KEY23<<23)|
+      ((u32)USE_KEY24<<24)|((u32)USE_KEY25<<25)|((u32)USE_KEY26<<26)|((u32)USE_KEY27<<27)|
+      ((u32)USE_KEY28<<28)|((u32)USE_KEY29<<29)|((u32)USE_KEY30<<30)|((u32)USE_KEY31<<31)
     );
 }
 

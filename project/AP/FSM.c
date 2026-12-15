@@ -407,7 +407,6 @@ Event getEventFromInput(u8 input) {
     }}
 
 void enterState(State newState) {
-		extern bool updateAnimationActive;
 		uint32_t primask = __get_PRIMASK();
 		__disable_irq();
 
@@ -1120,7 +1119,6 @@ void stateFactoryHandler(Event event) {
 						BFTM0_Delay_ms(500);
 					}
 					NVIC_SystemReset();
-					break;
 				}
         default:
             break;

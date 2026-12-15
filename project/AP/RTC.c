@@ -361,7 +361,7 @@ void __init__RTCEpoch(void){
 	bool prev_clbs_valid = (bool)(g_clbs_epoch_valid && g_clbs_epoch > MIN_VALID_EPOCH);
 	unsigned long prev_clbs_epoch = g_clbs_epoch;
 	
-	if (can_fetch_clbs && clbs_attempt_count < max_attempts) {
+	{ /* can_fetch_clbs is true and clbs_attempt_count < max_attempts here (both checked above) */
 		clbs_attempt_count++;
 		last_clbs_fetch_time = device_time;
 		fetchCLBSEpochTime();  // Fetch CLBS epoch without cache

@@ -29,7 +29,7 @@ static uint32_t gsm_at_uart_ok_bftm;
 
 char g_clbs_time[24] = {0};
 bool g_clbs_time_valid = false;
-unsigned long g_clbs_epoch = 0;
+volatile unsigned long g_clbs_epoch = 0;
 bool g_clbs_epoch_valid = false;
 
 // Cache for last CLBS result to avoid multiple calls
@@ -452,22 +452,22 @@ static void gsm_copy_uart_into_response(char *resp, int *index) {
 
 /** UART AT exchange without calling GSMisReadyForAT (avoids recursion). */
 static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeout_ms) {
-    GSMResponse result = {.success = false, .response = gsm_response_buffer};
+    GSMResponse resp = {.success = false, .response = gsm_response_buffer};
     uint32_t start;
     int index = 0;
 
-    if (!result.response || !command || !*command) {
-        return result;
+    if (!resp.response || !command || !*command) {
+        return resp;
     }
     if (gsm_at_exchange_busy) {
-        return result;
+        return resp;
     }
 
     gsm_at_exchange_busy = 1;
 
     UART0_reset_tx_buffer(true);
     UART0_ClearRxBuffer();
-    memset(result.response, 0, GSM_BUFFER_SIZE);
+    memset(resp.response, 0, GSM_BUFFER_SIZE);
 
     /* Keep UART RX IRQ running so echo is not lost. Direct TX must not race TXC. */
     USART_IntConfig(HT_UART0, USART_INT_TXC, DISABLE);
@@ -485,12 +485,12 @@ static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeou
         }
 
         gsm_data_received = false;
-        gsm_copy_uart_into_response(result.response, &index);
+        gsm_copy_uart_into_response(resp.response, &index);
 
-        if (gsm_at_response_complete_for(command, result.response)) {
-            gsm_copy_uart_into_response(result.response, &index);
-            result.success = gsm_at_has_final_ok(result.response);
-            if (result.success) {
+        if (gsm_at_response_complete_for(command, resp.response)) {
+            gsm_copy_uart_into_response(resp.response, &index);
+            resp.success = gsm_at_has_final_ok(resp.response);
+            if (resp.success) {
                 gsm_note_at_uart_ok();
             } else {
                 gsm_at_uart_ok_bftm = 0;
@@ -555,17 +555,17 @@ bool GSMprobeATUartOk(void) {
 }
 
 GSMResponse GSMsendATCommand(const char *command) {
-    GSMResponse result = {.success = false, .response = gsm_response_buffer};
-    if (!result.response || !command || !*command) {
-        return result;
+    GSMResponse resp = {.success = false, .response = gsm_response_buffer};
+    if (!resp.response || !command || !*command) {
+        return resp;
     }
     /* Nested AT during GPTM0_ProcessEvents must not wipe the in-flight buffer. */
     if (gsm_at_exchange_busy) {
-        return result;
+        return resp;
     }
     if (!GSMisReadyForAT()) {
-        memset(result.response, 0, GSM_BUFFER_SIZE);
-        return result;
+        memset(resp.response, 0, GSM_BUFFER_SIZE);
+        return resp;
     }
 
     return gsm_send_at_command_core(command, GSM_RESPONSE_TIMEOUT_MS);
@@ -798,10 +798,7 @@ char* extract_imei(char* response) {
         // If we found exactly 15 digits followed by \r or \n, this is the IMEI
         if (digit_count == 15 && (*check_pos == '\r' || *check_pos == '\n' || *check_pos == '\0')) {
             // Null-terminate at the end of digits
-            char* imei_end = check_pos;
-            if (imei_end != NULL) {
-                *imei_end = '\0';
-            }
+            *check_pos = '\0';
             return line_start;
         }
         
@@ -950,7 +947,7 @@ void synctime(void) {
 
 static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     static char coordBuffer[64];  // Persistent buffer for coordinates
-    CLBSResult result = {coordBuffer, false};
+    CLBSResult clbs = {coordBuffer, false};
     const unsigned long CLBS_CACHE_SUCCESS_SECONDS = 300;
     const unsigned long CLBS_CACHE_FAIL_SECONDS = 60;
 
@@ -990,11 +987,11 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     const char *rxStr = (const char *)rxd_comm0.buffer;
     const char *clbsStart = strstr(rxStr, "+CLBS:");
     if (clbsStart == NULL) {
-        result.coordinates = NULL;
+        clbs.coordinates = NULL;
         // Update cache even on failure
-        g_last_clbs_result = result;
+        g_last_clbs_result = clbs;
         g_last_clbs_call_time = device_time;
-        return result;
+        return clbs;
     }
 
     int stat = -1;
@@ -1012,9 +1009,9 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
 
     if (matched >= 5 && stat == 0) {
         snprintf(coordBuffer, sizeof(coordBuffer), "%s,%s", lat, lon);
-        result.success = true;
+        clbs.success = true;
     } else {
-        result.coordinates = NULL;
+        clbs.coordinates = NULL;
     }
 
     if (matched >= 5 && strlen(date_part) > 0 && strlen(time_part) >= 6) {
@@ -1028,10 +1025,10 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     }
 
     // Update cache
-    g_last_clbs_result = result;
+    g_last_clbs_result = clbs;
     g_last_clbs_call_time = device_time;
 
-    return result;
+    return clbs;
 }
 
 CLBSResult extractCoordinatesFromCLBS(void) {
@@ -1200,16 +1197,16 @@ ParsedPayload parsePayload(const char *payload) {
 
 
 ParsedPayload parsePayload(const char *payload) {
-    ParsedPayload result = {"", 0, "", false, 0};
+    ParsedPayload parsed = {"", 0, "", false, 0};
 
     if (!payload || strlen(payload) == 0) {
-        return result;
+        return parsed;
     }
 
     cJSON *root = cJSON_Parse(payload);
     if (!root) {
-				result.success = false;
-        return result;
+				parsed.success = false;
+        return parsed;
     }
 
     const cJSON *ty = cJSON_GetObjectItemCaseSensitive(root, "ty");
@@ -1220,14 +1217,14 @@ ParsedPayload parsePayload(const char *payload) {
         cJSON_IsNumber(cid) &&
         cJSON_IsString(data) && data->valuestring) {
 
-        strncpy(result.ty, ty->valuestring, sizeof(result.ty) - 1);
-        result.cid = cid->valueint;
-        strncpy(result.data, data->valuestring, sizeof(result.data) - 1);
-        result.success = true;
+        strncpy(parsed.ty, ty->valuestring, sizeof(parsed.ty) - 1);
+        parsed.cid = cid->valueint;
+        strncpy(parsed.data, data->valuestring, sizeof(parsed.data) - 1);
+        parsed.success = true;
     }
 
     cJSON_Delete(root);
-    return result;
+    return parsed;
 }
 
 

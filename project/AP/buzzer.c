@@ -5,11 +5,12 @@
 #include "utils.h"
 
 #define SCTM0_PRESCALE 4
+#define BUZZER_DEFAULT_FREQ_HZ 2000u
 #define PWM_DUTY_CYCLE  40
 
 #define BEE_TIME_MS(t, f)               (f * t / 1000)
 
-static u8 gBee_Time;
+static volatile u8 gBee_Time;
 static u16 gBee_Active;
 static u16 gBee_InActive;
 static vu32 gBee_Count;
@@ -23,6 +24,8 @@ u32 Buzzer_IsFinish(void)
 void Buzzer_Init(u32 uFrequency)
 {	//functionStatus = 81;
   u32 uReload;
+
+  if (uFrequency == 0) { uFrequency = BUZZER_DEFAULT_FREQ_HZ; } /* cppcheck zerodiv: never divide by 0 */
 
   { /* Enable peripheral clock                                                                              */
     CKCU_PeripClockConfig_TypeDef CKCUClock = {{ 0 }};
@@ -82,6 +85,7 @@ void Buzzer_Init(u32 uFrequency)
 void Buzzer_Start(u8 uBeeTimes, u16 uFrequency, u16 uActive_ms, u16 uInActive_ms)
 {
 	//functionStatus = 82;
+	if (uFrequency == 0) { uFrequency = BUZZER_DEFAULT_FREQ_HZ; }
 	u32 uReload = (LIBCFG_MAX_SPEED / SCTM0_PRESCALE / uFrequency) - 1;
   u32 uCompare =  ((uReload + 1) * (100 - PWM_DUTY_CYCLE)) / 100;
 
@@ -120,8 +124,8 @@ void buzz (uint32_t mS) {
 #else
 void buzz (uint32_t mS) {
 		//functionStatus = 83;
-  Buzzer_Init(0);
-  Buzzer_Start(mS, 2000, 50, 50);
+  Buzzer_Init(BUZZER_DEFAULT_FREQ_HZ);
+  Buzzer_Start(mS, BUZZER_DEFAULT_FREQ_HZ, 50, 50);
 }
 #endif
 

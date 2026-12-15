@@ -78,8 +78,8 @@ int parseHexLine(const char *line, IntelHexRecord *record, int *type04_counter) 
     if (line == NULL || record == NULL) return -1;
     if (line[0] != ':') return -1;
 
-    int len;
-    unsigned int addr = 0, type, chk;
+    unsigned int len;
+    unsigned int addr = 0, type, chk = 0;
 	
     if (sscanf(line + 1, "%02x%04x%02x", &len, &addr, &type) != 3)
         return -1;
@@ -112,7 +112,7 @@ int parseHexLine(const char *line, IntelHexRecord *record, int *type04_counter) 
     record->length = len;
 		
     if (type == 0x00 && (!type04_counter || *type04_counter >= 1)) {
-        for (int i = 0; i < len; i++) {
+        for (unsigned int i = 0; i < len; i++) {
             unsigned int val;
             if (sscanf(line + 9 + i * 2, "%02x", &val) != 1)
                 return -4;
@@ -123,6 +123,7 @@ int parseHexLine(const char *line, IntelHexRecord *record, int *type04_counter) 
     }
 
     sscanf(line + 9 + len * 2, "%02x", &chk);
+    record->checksum = (uint8_t)chk; /* stored only: the record checksum is not verified yet */
 
     return 0;
 }
@@ -496,8 +497,6 @@ int main(void)
   while (1)
   {	
 	  NVIC_SystemReset(); // Trigger restart
-		if(HT_CKCU->APBCCR1 & (1 << 4))
-      WDT_Restart();
   }
 }
 

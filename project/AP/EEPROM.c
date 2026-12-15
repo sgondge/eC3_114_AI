@@ -453,7 +453,7 @@ ErrStatus Emulated_EEPROM_Write(u32 word_address, u32 word_data) {
     static u32 word_arr[EEPROM_Length + 1];
     u8 i = 0;
     FLASH_State FLASHState;
-    u32 write_address = 0;
+    u32 write_address;
 
     for (i = 0; i < EEPROM_Length; i++) {
         word_arr[i] = Emulated_EEPROM_Read(i);
@@ -551,7 +551,6 @@ static ErrStatus write_runtime_params(void) {
     uint32_t word_data;
     
    pParams = (uint32_t *)&g_params;
-    uint32_t first_word = rw(RUNTIME_PARAMS_ADDRESS);
     bool needs_erase = false;
    for (i = 0; i < (RUNTIME_PARAMS_SIZE / 4); i++) {
         uint32_t current_word = rw(RUNTIME_PARAMS_ADDRESS + (i * 4));

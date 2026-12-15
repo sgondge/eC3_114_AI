@@ -92,6 +92,7 @@ void BFTM1_IRQHandler(void)
 void BFTM0_Delay_ms(uint32_t ms)
 {
 	uint32_t start_time = bftm0_ct;
+	// cppcheck-suppress duplicateExpression ; bftm0_ct is volatile and advanced by the BFTM0 ISR
 	while ((bftm0_ct - start_time) < ms);
 }
 

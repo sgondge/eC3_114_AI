@@ -62,7 +62,7 @@ typedef struct {
 
 extern char g_clbs_time[24];
 extern bool g_clbs_time_valid;
-extern unsigned long g_clbs_epoch;
+extern volatile unsigned long g_clbs_epoch;
 extern bool g_clbs_epoch_valid;
 
 /** Max AT+CLBS modem transactions per Power-ON cycle (epoch + location share this budget). */
