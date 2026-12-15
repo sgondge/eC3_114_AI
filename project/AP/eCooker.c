@@ -15,7 +15,7 @@ void eCooker_Configuration (void) {
 	memset (&eCooker, 0, sizeof(eCooker));
 	eCooker.eCookerVersion = 3;
 	eCooker.gsmModemType = 4;
-  globalPayload.devID.FW = "1.1.3.1";
+  globalPayload.devID.FW = "1.1.4_cl_t1";
 	globalPayload.devID.mc = I2C_Rx_Data[0];
 	
 	if(i2c1_master_connected || (I2C_Rx_Data[1] == 1) || (I2C1_Rx_Data[1] == 1) || (I2C1_Rx_Data[1] == 2)){
