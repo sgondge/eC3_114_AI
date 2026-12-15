@@ -2116,9 +2116,10 @@ void connect(void){
 	/* Drop stale URCs so checkMQTTConnection cannot re-enter NETWORK_INIT mid-connect. */
 		UART0_ClearRxBuffer();
 
-	/* SMS ? UART: direct +CMT URC (text mode). Idempotent each connect(). */
-		sendToGSM("AT+CMGF=1");
-		sendToGSM("AT+CNMI=2,2,0,0,0");
+		/* 1.1.4: SMS are stored in the modem and read in PDU mode by smsCommandService(). Text-mode
+		 * direct delivery (CMGF=1, CNMI=2,2) put SMS text on the UART, where '{...}' parsed as an MQTT command. */
+		sendToGSM("AT+CMGF=0");
+		sendToGSM("AT+CNMI=2,0,0,0,0");
 
     if (!mqtt_service_started) {
         sendToGSM("AT+CMQTTDISC=0");

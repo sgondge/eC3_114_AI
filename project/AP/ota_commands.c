@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include "cJSON.h"
 #include "Utils.h"
 #include "Payload.h"
@@ -555,6 +556,202 @@ static bool command_fr(int cid, cJSON* root, cJSON* data, char* err, size_t err_
     DLOG(DC_CMD, "fr queued, runs at stove OFF");
     mqtt_send_action_response("fr", cid, true, 1);
     return true;
+}
+
+// ---------- SMS commands: "ATEC <PIN> GR" / "ATEC <PIN> FR" (1.1.4) ----------
+// Read in PDU mode on purpose: the UART0 ISR treats any '{'...'}' on the line as an MQTT command,
+// so SMS text must never cross the UART in clear (an SMS holding {"ty":"fr",...} would skip the PIN).
+// Hex PDUs contain no braces. Every SMS read is deleted, command or not.
+#define SMS_POLL_INTERVAL_MS  (5UL * 60UL * 1000UL)
+#define SMS_MAX_PER_SWEEP     5U
+#define SMS_PDU_HEX_MAX       200U   /* the AT response buffer is 256 B; longer SMS are not commands */
+#define SMS_TEXT_MAX          31U
+#define SMS_PIN_MAX_BAD       5U     /* wrong PINs before SMS commands are refused until MCU reset */
+
+static uint8_t sms_bad_pin = 0U;
+
+/* PIN = FNV-1a 64 over "SMS1", serial ID (4 B little-endian), secret key (16 B as stored), mod 10^6.
+ * Mirrors utilities/sms_pin.py; never reorder. */
+static uint32_t sms_pin(void) {
+    uint8_t buf[24];
+    uint32_t sid = Emulated_EEPROM_Read_Serial_ID();
+    uint64_t h = 0xCBF29CE484222325ULL;
+    u8 i;
+    buf[0] = 'S'; buf[1] = 'M'; buf[2] = 'S'; buf[3] = '1';
+    for (i = 0; i < 4U; i++) {
+        buf[4U + i] = (uint8_t)(sid >> (8U * i));
+    }
+    memcpy(&buf[8], (const void *)SECRET_KEY_ADDRESS, 16U);
+    for (i = 0; i < sizeof(buf); i++) {
+        h ^= buf[i];
+        h *= 0x100000001B3ULL;
+    }
+    return (uint32_t)(h % 1000000ULL);
+}
+
+static int sms_hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+/* Byte at octet position 'pos' of the hex PDU, -1 past the end or on a bad digit. */
+static int sms_pdu_byte(const char *hex, size_t nhex, size_t pos) {
+    int hi, lo;
+    if ((pos * 2U + 1U) >= nhex) return -1;
+    hi = sms_hex_nibble(hex[pos * 2U]);
+    lo = sms_hex_nibble(hex[pos * 2U + 1U]);
+    return (hi < 0 || lo < 0) ? -1 : ((hi << 4) | lo);
+}
+
+/* SMS-DELIVER PDU -> plain text (GSM 7-bit or UCS2; only ASCII letters, digits and space matter).
+ * Returns the text length, 0 when the PDU is not a usable short text. */
+static size_t sms_pdu_text(const char *hex, size_t nhex, char *out, size_t out_sz) {
+    size_t pos = 0U, n = 0U, k;
+    int b, fo, oa_len, dcs, udl, udhl = 0;
+    bool udhi;
+
+    if ((b = sms_pdu_byte(hex, nhex, pos)) < 0) return 0U;              /* SMSC length */
+    pos += 1U + (size_t)b;
+    if ((fo = sms_pdu_byte(hex, nhex, pos++)) < 0 || (fo & 0x03) != 0) return 0U;  /* SMS-DELIVER */
+    udhi = (bool)((fo & 0x40) != 0);
+    if ((oa_len = sms_pdu_byte(hex, nhex, pos)) < 0) return 0U;         /* sender, in digits */
+    pos += 2U + ((size_t)oa_len + 1U) / 2U;                             /* length, type, digits */
+    pos += 1U;                                                          /* PID */
+    if ((dcs = sms_pdu_byte(hex, nhex, pos++)) < 0) return 0U;
+    pos += 7U;                                                          /* time stamp */
+    if ((udl = sms_pdu_byte(hex, nhex, pos++)) < 0) return 0U;
+    if (udhi && (udhl = sms_pdu_byte(hex, nhex, pos)) < 0) return 0U;
+
+    if ((dcs & 0x0C) == 0x00) {                                         /* GSM 7-bit, packed */
+        size_t skip = udhi ? (((size_t)udhl + 1U) * 8U + 6U) / 7U : 0U;
+        for (k = skip; k < (size_t)udl && n + 1U < out_sz; k++) {
+            size_t bit = k * 7U;
+            int lo = sms_pdu_byte(hex, nhex, pos + bit / 8U);
+            int hi = ((bit % 8U) > 1U) ? sms_pdu_byte(hex, nhex, pos + bit / 8U + 1U) : 0;
+            uint8_t c;
+            if (lo < 0 || hi < 0) return 0U;
+            c = (uint8_t)((((unsigned)hi << 8) | (unsigned)lo) >> (bit % 8U)) & 0x7FU;
+            out[n++] = (char)((isalnum(c) || c == ' ') ? c : '?');      /* same codes as ASCII here */
+        }
+    } else if ((dcs & 0x0C) == 0x08) {                                  /* UCS2 */
+        size_t start = udhi ? (size_t)udhl + 1U : 0U;
+        for (k = start; k + 1U < (size_t)udl && n + 1U < out_sz; k += 2U) {
+            int hi = sms_pdu_byte(hex, nhex, pos + k), lo = sms_pdu_byte(hex, nhex, pos + k + 1U);
+            if (hi < 0 || lo < 0) return 0U;
+            out[n++] = (char)((hi == 0 && (isalnum(lo) || lo == ' ')) ? lo : '?');
+        }
+    } else {
+        return 0U;
+    }
+    out[n] = '\0';
+    return n;
+}
+
+/* "ATEC <6-digit PIN> GR|FR", any case, any spacing. */
+static void sms_handle_text(char *t) {
+    char *p = t;
+    char cmd[3];
+    uint32_t pin = 0U;
+    u8 digits = 0U, i;
+
+    for (i = 0U; t[i] != '\0'; i++) t[i] = (char)toupper((unsigned char)t[i]);
+    while (*p == ' ') p++;
+    if (strncmp(p, "ATEC", 4) != 0) { DLOG(DC_CMD, "sms: not a command, deleted"); return; }
+    p += 4;
+    while (*p == ' ') p++;
+    while (*p >= '0' && *p <= '9') { pin = pin * 10U + (uint32_t)(*p - '0'); p++; digits++; }
+    while (*p == ' ') p++;
+    cmd[0] = p[0]; cmd[1] = (p[0] != '\0') ? p[1] : '\0'; cmd[2] = '\0';
+    if (p[0] != '\0') p += 2;
+    while (*p == ' ') p++;
+    if (digits != 6U || *p != '\0' || (strcmp(cmd, "GR") != 0 && strcmp(cmd, "FR") != 0)) {
+        DLOGW(DC_CMD, "sms: bad format, deleted");
+        return;
+    }
+    if (sms_bad_pin >= SMS_PIN_MAX_BAD) {
+        DLOGW(DC_CMD, "sms %s refused: locked after %u wrong PINs", cmd, (unsigned int)SMS_PIN_MAX_BAD);
+        return;
+    }
+    if (pin != sms_pin()) {
+        sms_bad_pin++;
+        DLOGW(DC_CMD, "sms %s: wrong PIN (%u/%u)", cmd, (unsigned int)sms_bad_pin, (unsigned int)SMS_PIN_MAX_BAD);
+        return;
+    }
+    if (cmd[0] == 'G') {
+        remoteGsmRebootRequest();
+    } else {
+        remoteMcuResetRequest();
+    }
+    DLOG(DC_CMD, "sms %s queued, runs at stove OFF", cmd);
+}
+
+static void sms_sweep(void) {
+    u8 n;
+    (void)GSMsendATCommand("AT+CMGF=0");                 /* PDU: no SMS text on the UART */
+    (void)GSMsendATCommand("AT+CPMS=\"ME\",\"ME\",\"ME\"");
+    (void)GSMsendATCommand("AT+CNMI=2,0,0,0,0");         /* store, no URC */
+    for (n = 0U; n < SMS_MAX_PER_SWEEP; n++) {
+        char pdu[SMS_PDU_HEX_MAX + 1U];
+        char text[SMS_TEXT_MAX + 1U];
+        char del[20];
+        size_t nhex = 0U;
+        int idx;
+        const char *p;
+        GSMResponse r = GSMsendATCommand("AT+CMGL=4");   /* PDU mode: all messages */
+        GSMResponse d;
+
+        if (r.response == NULL || (p = strstr(r.response, "+CMGL:")) == NULL) {
+            break;
+        }
+        idx = atoi(p + 6);
+        p = strchr(p, '\n');
+        if (p != NULL) {
+            p++;
+            while (nhex < SMS_PDU_HEX_MAX && sms_hex_nibble(p[nhex]) >= 0) {
+                pdu[nhex] = p[nhex];
+                nhex++;
+            }
+        }
+        pdu[nhex] = '\0';
+        /* Copied out first: the response buffer is reused by the next AT. */
+        snprintf(del, sizeof(del), "AT+CMGD=%d", idx);
+        d = GSMsendATCommand(del);
+
+        if (sms_pdu_text(pdu, nhex, text, sizeof(text)) > 0U) {
+            sms_handle_text(text);
+        } else {
+            DLOG(DC_CMD, "sms %d: not a short text, deleted", idx);
+        }
+        if (!d.success) {
+            DLOGW(DC_CMD, "sms %d: delete failed, stop this sweep", idx);
+            break;
+        }
+    }
+}
+
+void smsCommandService(void) {
+    static uint32_t last_ms = 0U;
+    static bool checked_this_on = false;
+
+    if (currentState == STATE_ONOFF || currentState == STATE_FACTORY) {
+        checked_this_on = false;     /* modem sleeps at OFF; check again on the next stove ON */
+        return;
+    }
+    if (currentConnState != NETWORK_READY && currentConnState != CONNECTED) {
+        return;
+    }
+    if (!isGSMpoweredUp() || mqttPubWaiting() || cookPublishBusy() ||
+        updateAvailable || fotaAvailable || updateAnimationActive || downloadInProgress) {
+        return;
+    }
+    if (checked_this_on && (uint32_t)((uint32_t)bftm0_ct - last_ms) < SMS_POLL_INTERVAL_MS) {
+        return;
+    }
+    checked_this_on = true;
+    last_ms = (uint32_t)bftm0_ct;
+    sms_sweep();
 }
 
 bool fotaAvailable = false;

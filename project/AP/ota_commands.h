@@ -25,3 +25,8 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data);
 void remoteGsmRebootRequest(void);
 void remoteMcuResetRequest(void);
 void remoteResetService(void);
+
+/* 1.1.4: SMS "ATEC <PIN> GR" / "ATEC <PIN> FR". SMS are kept in the modem (ME) and read in PDU mode
+ * while the stove is on and the network is up (on each stove ON, then every 5 min). The PIN is
+ * per stove, from the serial ID and secret key (see utilities/sms_pin.py). No reply SMS. */
+void smsCommandService(void);

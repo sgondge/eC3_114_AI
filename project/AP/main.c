@@ -439,6 +439,7 @@ int main() {
 					otaBackupService();     /* 1.1.4: restore a pre-update backup once per boot, delete it when uploaded */
 				}
 				remoteResetService();   /* 1.1.4: queued "gr" / "fr", runs at stove OFF */
+				smsCommandService();    /* 1.1.4: SMS "ATEC <PIN> GR|FR", while on and network up */
 				GPTM0_ProcessEvents();
 
 				if(updateAnimationActive && currentState == STATE_ONOFF){
