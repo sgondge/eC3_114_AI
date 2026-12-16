@@ -1,0 +1,31 @@
+eCook3 simulation, firmware under test: 1.1.4 working tree
+
+[KI-01] CLBS retry storm: AT+CLBS where the modem never gets a location
+  info        3 h with the stove switched on again after each idle shut-off (18 stove-ons): 90 AT+CLBS=4, 0 AT+CRESET, 18 MQTT connects
+  ok          bounded: at most 5 per stove-on (the modem is powered per stove-on, which restarts the budget)  -> 90 AT+CLBS=4 for 18 stove-ons
+  info        10 stove ON/OFF cycles: 50 AT+CLBS=4 (5.0 per cycle)
+  ok          at most the per-cycle budget of 5 on every cycle  -> 50 in 10 cycles
+  info        5 MCU resets: 25 AT+CLBS=4 (5.0 per boot); no 'CLBS never worked here' flag is kept in flash
+
+[KI-02] TCP ACK stall in the TLS certificate: MSS clamp sent before every MQTT start
+  ok          AT+CSOC="Mss",1240 at least once per AT+CMQTTSTART  -> 4 clamps, 4 MQTT starts, 4 TLS setups
+
+[KI-03] MQTT block retransmission when +CMQTTPUB never arrives (always_on, 3 h)
+  info        same 2 sessions published 57 times in 3 h (19.0 per hour, 18 stove-ons); still stored 2
+  ok          unacknowledged sessions are kept, not deleted  -> stored 2
+  ok          bounded rate (at most 5 tries per 600 s back-off)  -> 57 in 3 h
+  OPEN        no time-to-live or lifetime cap: resends go on for as long as the stove is on and the PUBACK is missing
+  ok          delivered and erased once PUBACKs come back  -> stored 0
+
+[KI-05] DNS storm: MQTT/TLS connects per day (each one resolves the broker name in the modem)
+  info        4 meals on on_demand: 4 MQTT connects, 1 NETOPEN, 0 DNS commands from the firmware
+  ok          firmware sends no DNS commands of its own; lookups are the modem's, once per connect  -> 0
+  ok          connects stay near one per stove-on  -> 4 connects for 4 stove-ons
+
+[KI-06] CLBS double call: AT+CLBS per boot with a working location service
+  ok          one AT+CLBS=4 from power-on to 10 min connected  -> 1
+  ok          one after an MCU reset (secondary boot path)  -> 1
+  info        stove OFF/ON without reset: 0 AT+CLBS=4
+  ok          at most one after a stove OFF/ON  -> 0
+
+Summary: 11 passed, 0 failed

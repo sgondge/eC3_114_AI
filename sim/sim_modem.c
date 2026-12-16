@@ -95,6 +95,7 @@ static void data_done(void) {
 static void handle_line(char *l) {
     char b[512];
     S->m_at_count++;
+    for (int k = 0; k < 6; k++) if (S->ki_pat[k][0] && starts(l, S->ki_pat[k])) S->ki_cnt[k]++;
     if (!S->m_powered) return;
     if (!strcmp(l, "AT") || !strcmp(l, "ATE0") || !strcmp(l, "ATE1")) { ok(); return; }
     if (starts(l, "AT+CPIN?")) { if (S->m_net_fault == NF_NO_SIM) { wire_puts("\r\n+CME ERROR: SIM not inserted\r\n"); return; } wire_puts("\r\n+CPIN: READY\r\n"); ok(); return; }

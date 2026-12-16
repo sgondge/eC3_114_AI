@@ -80,6 +80,8 @@ typedef struct {
     uint32_t nor_violations_store;   /* nor_violations at 0x19000 and above (session store) */
     /* OTA backup tests: session snapshot (test statics are reset with the firmware's .bss) */
     struct { int pan; long on, off; int pwr; float ag, vg; } bk_snap[1400]; int bk_snap_n; int bk_iap_n;
+    /* KI re-check: AT lines counted by prefix (tests set ki_pat; empty = unused) */
+    char ki_pat[6][28]; uint32_t ki_cnt[6];
 } sim_state_t;
 
 #define S ((sim_state_t *)SIM_STATE_ADDR)
