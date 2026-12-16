@@ -1,10 +1,53 @@
 # eCOOK3 1.1.4 — Flash and RAM plan
 
-Date: 2026-12-11 (rev 3) | Branch: `fw_1.1.4` | Basis: `MDK_ARMv5/HT32/54253/List/HT32.map`, `-O0` build of 2026-12-09 and `-O2` build of 2026-12-11 13:14 IST | Status: **draft; feature sizes and gains are estimates until built**
+Date: 2026-12-16 (rev 4) | Branch: `fw_1.1.4` | Basis: `MDK_ARMv5/HT32/54253/List/HT32.map`, `-O0` build of 2026-12-09 and `-O2` build of 2026-12-11 13:14 IST | Status: **draft; feature sizes and gains are estimates until built**
 
 Tags: **[S]** stated by Sagar, **[V]** verified in the tree or map, **[E]** estimate.
 
 Requirement [S]: all 1.1.4 features are to be implemented, **including SMS commands**, so memory is planned rather than spent first-come.
+
+## 00. Map check 2026-12-16 and `sscanf` removal [V]
+
+**Map check.** `MDK_ARMv5/HT32/54253/List/HT32.map`, Keil build of 2026-12-16 14:34 IST (`-O2`, 0 errors, 0 warnings). No source file was newer than this map when it was read, so it describes the tree with the 1.1.4 features implemented so far (backup before OTA, `mid`, SMS, debug mode, store-full aggregate; not yet: battery state, daily connection log, IAP security), **before** the `sscanf` removal below.
+
+| | Limit | 2026-12-11 (`-O2`, before features) | 2026-12-16 (features so far) | Free now |
+|---|---|---|---|---|
+| Application flash (AP load region, compressed) | 89,088 B | 71,116 B | **88,284 B** (`0x158DC`; uncompressed `0x15DAC` = 89,516 B) | **804 B** |
+| Margin to the CI limit `0x15A00` (section 7) | 88,576 B | | | **292 B** |
+| RAM (RW + ZI, from `0x20000010`) | 16,368 B | 16,000 B | **16,080 B** (`0x3ED0`) | **288 B** |
+| Stack, static worst case (Keil call graph) | 2,560 B | not read | **2,404 B** + cycles / function pointers | **156 B** before any interrupt frame |
+
+What this means:
+
+- **RAM static use is fine for now.** With the features above in, 288 B are free. Battery state (≤ 16 B) and the daily connection log (≤ 64 B) from section 2 would leave about 200 B, still above the 100 B reserve. The "about 70 B short" in section 2 was an estimate against estimates; the measured cost of the implemented features was about 80 B of RW+ZI.
+- **Flash is the constraint again.** The features implemented so far took about 17 KB against the 5.6 KB estimate in section 2 for all of them (section 7 rule: over 20 % must be reported — reported here). Only 804 B were left, 292 B inside the CI limit.
+- **The stack is the real RAM risk.** Keil's static analysis gives 2,404 B worst case on `main → cli → printCookingBlocks → BFTM0_Delay_ms → GPTM0_ProcessEvents → handleEvent → stateCookingHandler → enterState`, marked "(Cycle)", so the true figure can be higher. The stack is 2,560 B. That chain is only reached through the `cook -p` CLI command (bench or factory use); the deepest field paths are lower (publish path 1,712 B, OTA backup 1,588 B), leaving about 850 B for interrupt frames and the untraced cycles. Cause of the deep chain: `BFTM0_Delay_ms()` runs `GPTM0_ProcessEvents()`, so the whole key/FSM handler nests inside a CLI print. Section 6 step 1 (high-water measurement) is now the next memory task; the quick fix is to stop `printCookingBlocks()` from processing events while it prints.
+
+**`sscanf` removal — done 2026-12-16** (approved [S], section 3 step 1). All 12 calls replaced and the other two users of the scanf code removed:
+
+| Change | Where |
+|---|---|
+| `strScan()`, a 100-line subset of `sscanf` (`%d`, `%c`, `%s`, `%[...]`, widths, `*`, white space, literals) | `Utils.c`, prototype in `Utils.h` |
+| 12 `sscanf` → `strScan`, same format strings | `cli.c` (4), `Payload.c` (5), `Utils.c` (3) |
+| Command responses built with one `snprintf` into a 256-byte heap buffer instead of cJSON objects + `cJSON_PrintUnformatted` (whose `print_number()` called `sscanf`) | `Utils.c mqtt_send_action_response()` |
+| `atof` → `strtod(..., NULL)` (identical by definition) | `ota_commands.c` |
+| cJSON parsing (`cJSON_Parse` → `strtod`) is untouched; `strtod` stays. | |
+
+Checks:
+- `strScan` against glibc `sscanf`: 4.5 million random and real-modem inputs over all 12 format strings, 0 differences (return value and every stored field).
+- New response JSON against the old cJSON output: 200,000 random parameter sets, including serials above `INT_MAX`, 0 differences, byte for byte.
+- Host simulation, full run before and after: 464 passed / 29 failed both times, every line of output identical. The 29 failures are the ones already in `sim/results/fw_1.1.4_2026-12-16_flash_wear.txt`; none is new.
+
+Expected effect [E] (needs a Keil build to confirm):
+
+| | Removed | Added | Net |
+|---|---|---|---|
+| Flash | scanf library 1,494 B (`__0sscanf`, `scanf_char`, `_scanf`, `_scanf_int`, `_scanf_str`), cJSON object/print functions ≈ 1,900 B, `atof` 42 B | `strScan` ≈ 560–670 B (`arm-none-eabi-gcc -O2/-Os` for Cortex-M0+), `memchr` ≈ 30 B, response format strings ≈ 150 B | **≈ 2.5–3 KB freed** → about 3.3–3.8 KB free |
+| RAM, static | — | — | 0 |
+| Heap per command response | ≈ 1 KB of cJSON nodes and print buffer | 256 B | ≈ −750 B peak |
+| Stack | `sscanf` chains up to 264 B deep under `convertToEpoch`, CLBS parsing, CLI | `strScan` frame | lower on those paths; the 2,404 B worst case is not on them, so it does not change |
+
+**To do on Sagar's side:** build in Keil and record the AP load-region size, RW+ZI and the "Maximum Stack Usage" line from `HT32.htm` here; then a board smoke test of `led -r3 1`, `led -c0 g`, `cook -d 2`, an `rp` command (response JSON), and a cold boot with CLBS (epoch and location).
 
 ## 0. Status after the `-O2` switch (2026-12-11) [V]
 
@@ -24,7 +67,7 @@ Sagar switched the application project to `-O2` (`<Optim>3</Optim>`, "Optimize f
 - `cli.c` (4 calls, kept untouched by Sagar's decision) keeps `__0sscanf`, `_scanf_int`, `_scanf_str`.
 - cJSON keeps the scanf core: `parse_number` calls `strtod`, which in MicroLIB is built on `_scanf_real` and `__vfscanf`; `print_number` calls `sscanf` directly; `ota_commands.c` calls `atof`.
 
-The ≈ 2 KB in section 3 is only freed when all three users go. Not done; waiting for Sagar's decision (section 9).
+The ≈ 2 KB in section 3 is only freed when all three users go. **Done 2026-12-16** (section 00): own calls and `cli.c` replaced, cJSON printing replaced by `snprintf`, `atof` replaced; cJSON parsing keeps `strtod`.
 
 ## 1. Where we were at `-O0` [V]
 
@@ -86,7 +129,7 @@ Compiler: ARM Compiler 5.06 update 7, MicroLIB, one ELF section per function, op
 
 | Step | Gain [E] | Risk | Status |
 |---|---|---|---|
-| 1. Replace every `sscanf` with `strtol`/manual parsing | ≈ 2 KB only if `cli.c`, cJSON (`strtod`, `print_number`) and `atof` in `ota_commands.c` also stop using the scanf code; ≈ 0 otherwise (section 0) | Low (own code) to medium (cJSON) | Approved [S], **on hold**: not needed for flash after `-O2` |
+| 1. Replace every `sscanf` with `strtol`/manual parsing | ≈ 2 KB only if `cli.c`, cJSON (`strtod`, `print_number`) and `atof` in `ota_commands.c` also stop using the scanf code; ≈ 0 otherwise (section 0) | Low (own code) to medium (cJSON) | **Done 2026-12-16** (section 00); Keil size to confirm |
 | 2. Optimisation `-O0` → `-O2`, optimise for size (section 4) | **15.7 KB measured** | Medium–high; full regression needed | **Done** in Keil; `volatile` review done; board regression to do |
 | 3. Trim `cli.c` to the commands that are kept (section 5) | 2 – 5 KB | Low once the list is agreed | Waiting for Sagar's keep/remove list |
 | 4. Replace cJSON with a flat key scanner | ~4 KB flash and most of the heap | High | Last resort |
@@ -181,8 +224,8 @@ SMS commands should reuse the existing 320-byte command buffer and the same disp
 ## 8. Order of work
 
 1. `-O2` build — done; size recorded; `volatile` and delay-loop review done; board regression to do.
-2. Heap and stack high-water measurement (section 6, step 1) — now the priority.
-3. `sscanf` removal — on hold (section 0).
+2. Heap and stack high-water measurement (section 6, step 1) — now the priority; the static stack worst case is 2,404 of 2,560 B (section 00).
+3. `sscanf` removal — done 2026-12-16 (section 00); Keil build and board smoke test to do.
 4. Backup before OTA (spec approved).
 5. Remaining features, re-checking this plan's numbers after each.
 
@@ -190,5 +233,5 @@ SMS commands should reuse the existing 320-byte command buffer and the same disp
 
 1. `cli.c` commands: kept untouched for now [S]; Sagar will revisit.
 2. Confirm on a board whether group B commands, including `gsm -d`, respond.
-3. `sscanf` removal: decide whether to do the full version (own calls + cJSON number handling + `atof`, ≈ 2 KB, needs the `cli.c` calls changed too), or leave it, since flash is no longer short.
+3. `sscanf` removal: done 2026-12-16 (section 00). `cli.c` command set unchanged; only its parsing calls changed.
 4. Board regression on the `-O2` build: touch keys, I2C power-board link, deep sleep and wake, RTC/epoch, buzzer, MQTT connect and publish, OTA `fw` end to end.

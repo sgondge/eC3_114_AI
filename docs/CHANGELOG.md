@@ -2,16 +2,95 @@
 
 All notable eCOOK3 firmware releases are documented here. Use this file as the GitHub Release description when publishing a tag.
 
-Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Firmware_Specification.md). Hex files are in [`RELEASE/`](../RELEASE/). This changelog covers official production releases from **v1.1.0** onward: v1.1.0, v1.1.1, v1.1.2, and v1.1.3.
+Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Firmware_Specification.md). Hex files are in [`RELEASE/`](../RELEASE/). This changelog covers official production releases from **v1.1.0** onward: v1.1.0, v1.1.1, v1.1.2, v1.1.3 and v1.1.3.1, and the 1.1.4 work in progress on branch `fw_1.1.4`.
 
 ## Release overview
 
 | Release | Date | Commits | Summary |
 | --- | --- | --- | --- |
+| 1.1.4 (in development) | - | branch `fw_1.1.4` | Publish confirmed by PUBACK, power-cut-safe store, backup before OTA, SMS reboot/reset, debug mode |
+| v1.1.3.1 | 23 Sep 2026 | - | Field baseline for 1.1.4 |
 | v1.1.3 | 11 Aug 2026 | - | MQTT duplicate handling, device-time timestamps, Onomondo APN, OTA AP image |
 | v1.1.2 | 02 Apr 2026 | 3 | Production release |
 | v1.1.1 | 24 Mar 2026 | 37 | OTA & connectivity hardening |
 | v1.1.0 | 06 Jan 2026 | 120 | OTA command framework & runtime parameters |
+
+## [Unreleased] - 1.1.4
+
+**Status:** in development, not released. Branch `fw_1.1.4`, test firmware string `1.1.4_cl_t1`.  
+**Baseline:** v1.1.3.1 (commit `7be54d2`).  
+**Compiler:** ARM MDK v5.06 update 7, application built at `-O2` (was `-O0`); bootloader project unchanged.  
+**Bootloader (IAP):** unchanged; 1.1.4 is delivered as an AP-only image.
+
+### Added
+
+- Message id `mid` (FNV-1a 64-bit, sent as a JSON string) on cooking (`Cook`) and aggregate (`CookAgg`) payloads, so the backend can drop resent payloads. Uses the serial, the stored ICCID (0 when unknown) and the session fields. (`fa17627`)
+- Debug mode for bench work: `dbg -1` / `dbg -0` on the CLI in factory mode. Prints every AT command and reply and categorised log lines (error, warning, MQTT, cook, OTA, ...) on USART1. RAM only, off after every reset. `gsm -d1` removed. (`591e61d`)
+- Backup before OTA: stored cooking blocks are written encrypted to the modem file system before the update and restored to flash by the new application, then published and the backup deleted. If the backup fails, `Er-B` blinks for 5 s and the data stays in flash. The downloaded image is checked before the update starts. (`1e294f7`)
+- OTA commands `gr` (GSM module reboot) and `fr` (factory reset: erase stored cooking blocks and reset runtime parameters; serial number and keys are kept). (`ae7e187`)
+- The same GSM reboot and factory reset by SMS, protected by a per-stove PIN in the message; no reply SMS; messages received while the stove is off are read later. (`2e41a30`)
+- MQTT QoS as a runtime parameter (`qos` command, reported by `rp`). (`08985af`)
+- PB2 5 V detection on new boards for a faster display switch-off; the I2C-based detection is kept for legacy boards. (`c48b0ca`)
+- Store full: when the session store is full, new sessions are folded into the last block as an aggregate instead of overwriting data; the aggregate is published first as `CookAgg`, then the remaining blocks. Uploads go newest first. (`6985f5d`)
+- Host simulation of the AP firmware in `sim/` (`sim/run.sh`), with scenarios for every 1.1.4 change and the KI-01 to KI-06 re-check. (`ef47ad5`)
+
+### Changed
+
+- Every payload, meta included, is marked sent only on its own `+CMQTTPUB: 0,0` (PUBACK), never on the `OK` to the AT command. One publish is in flight at a time and `AT+CMQTTPUB` is never repeated. Meta is sent once per boot, then every `metaIntervalS`. (`fa17627`)
+- Session store is power-cut safe: records are marked as sent instead of erasing and rewriting the page; the store ends below the option-byte page. (`6985f5d`, `38543c7`)
+- Connection strategy `once`: one completed upload per UTC day, enforced also when the time has not been synced. (`bfd32f1`)
+- `E0` (no pan) is shown only after 5 s without a pan. (`3942de4`)
+- Application build optimisation `-O0` to `-O2`; interrupt-shared variables made `volatile`.
+- The scanf library is no longer linked: the 12 `sscanf` calls use a small parser (`strScan` in `Utils.c`), command responses are written with `snprintf` instead of cJSON printing, `atof` replaced by `strtod`. Same parsing results and byte-identical responses; frees about 2.5 to 3 KB of flash (estimate, Keil build to confirm).
+
+### Fixed
+
+- `metaFreqHz` above 1 Hz is rejected (the meta interval became 0 and meta was sent on every check). (`a43be0f`)
+- UART0 send waits for transmit-ring space and for the transmission to finish before waiting for the reply. (`b90241b`)
+- Downlink commands with a nested JSON object (`"data":{...}`) are no longer dropped. (`fb22167`)
+- Static-analysis clean-up, cppcheck 0 findings. (`6ce3fe6`)
+
+### Not in this build yet
+
+- IAP security / image verification inside the bootloader.
+- Daily connection log on the modem file system.
+- Battery charge/discharge state (`BatS`) and the battery rules for OTA.
+- Keil size check after the scanf removal; board regression of the `-O2` build.
+
+### Known issues / follow-up
+
+- KI-01 to KI-06 re-check (`docs/eCook3_1.1.4_KI_recheck.md`): KI-02 and KI-06 in place; KI-01 bounded to 5 CLBS calls per stove-on but repeats every stove-on where CLBS never works; KI-03 resends are rate-limited but have no lifetime cap; the KI-04 10 ms patch is not in the source; KI-05 needs a PCAP.
+- Keil static stack analysis: worst case 2,404 B of the 2,560 B stack (CLI print path). Heap and stack high-water measurement is the next memory task (`docs/eCook3_1.1.4_memory_plan.md`).
+- 29 host-simulation checks fail on the current tree (`sim/results/fw_1.1.4_2026-12-16_flash_wear.txt`), open.
+
+### Documentation
+
+| Document | Content |
+|---|---|
+| `docs/eCook3_1.1.4_handover_brief.md` | Scope, requirements and constraints for 1.1.4 |
+| `docs/eCook3_1.1.4_design_decisions.md` | What changed against 1.1.3.1 and why |
+| `docs/eCook3_1.1.4_memory_plan.md` | Flash, RAM, heap and stack plan with map figures |
+| `docs/eCook3_1.1.4_ota_backup_spec.md`, `..._store_full_and_flash_wear_spec.md`, `..._debug_mode_spec.md`, `..._battery_state_spec.md`, `..._ota_param_commands.md` | Feature specifications |
+| `docs/eCook3_1.1.4_test_plan.md`, `..._functional_test_cases.md`, `..._test_report_2026-12-14.md`, `..._reproduce_and_verify.md` | Tests |
+| `docs/eCook3_1.1.4_KI_recheck.md` | KI-01 to KI-06 re-check |
+
+## [1.1.3.1] - 2026-09-23
+
+**Firmware version:** `1.1.3.1`  
+**Hardware target:** HT32F54253
+
+Field release and the baseline for 1.1.4. KI-01 to KI-06 were addressed by this release.
+
+### Hex files
+
+| File | Description | Use |
+|---|---|---|
+| [eC3_1131_23092026.hex](../RELEASE/eC3_1131_23092026.hex) | Combined image (IAP bootloader + AP application) | First-time flash, factory programming, or recovery. Flash using e-Link32 Pro ICP Tool. |
+| [eC3_1131_AP_23092026.hex](../RELEASE/eC3_1131_AP_23092026.hex) | Application image only (OTA / FOTA payload) | Over-the-air update of devices already running IAP. |
+
+### Changes
+
+The list of changes against 1.1.3 is not recorded in this repository: its history starts with the 1.1.3.1 sources (commit `7be54d2`, 2026-11-25). To be completed from the release notes or the upstream repository.
 
 ## [1.1.3] - 2026-08-11
 
@@ -25,8 +104,8 @@ Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Fir
 
 | File | Description | Use |
 |---|---|---|
-| [eC3_113_11082026.hex](../RELEASE/eC3_113_11082026.hex) | Combined image (IAP bootloader + AP application) | First-time flash, factory programming, or recovery. Flash using e-Link32 Pro ICP Tool. |
-| [eC3_113_AP_11082026.hex](../RELEASE/eC3_113_AP_11082026.hex) | Application image only (OTA / FOTA payload) | Over-the-air update of devices already running IAP. Do not use as a full-chip first flash. |
+| [eC3_113_11082026.hex](../RELEASE/Archives/113/eC3_113_11082026.hex) | Combined image (IAP bootloader + AP application) | First-time flash, factory programming, or recovery. Flash using e-Link32 Pro ICP Tool. |
+| [eC3_113_AP_11082026.hex](../RELEASE/Archives/113/eC3_113_AP_11082026.hex) | Application image only (OTA / FOTA payload) | Over-the-air update of devices already running IAP. Do not use as a full-chip first flash. |
 
 Older builds are under [`RELEASE/Archives/`](../RELEASE/Archives/).
 
@@ -61,8 +140,8 @@ Compiled release documentation (hex, notes, and related artefacts):
 
 ### Flashing
 
-- **Full flash:** program [eC3_113_11082026.hex](../RELEASE/eC3_113_11082026.hex) using e-Link32 Pro ICP Tool.
-- **OTA:** deliver [eC3_113_AP_11082026.hex](../RELEASE/eC3_113_AP_11082026.hex) through the FOTA / OTA path (AP image only).
+- **Full flash:** program [eC3_113_11082026.hex](../RELEASE/Archives/113/eC3_113_11082026.hex) using e-Link32 Pro ICP Tool.
+- **OTA:** deliver [eC3_113_AP_11082026.hex](../RELEASE/Archives/113/eC3_113_AP_11082026.hex) through the FOTA / OTA path (AP image only).
 
 ## [1.1.2] - 2026-04-02
 

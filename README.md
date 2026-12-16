@@ -18,7 +18,10 @@ The application talks to AWS IoT Core over MQTT using a SIMCom A7682E Cat-1 LTE 
 - Capacitive touch UI, 7-segment display, red/RGB LEDs, and buzzer feedback
 - Independent left/right cooking sessions with persistent flash storage
 - MQTT payloads: meta, cooking (full or essential), errors, connection retry
-- OTA commands: `fw`, `fota`, `pu`, `lb`, `so`, `mr`, `rd`, `rp`, `pg`, `qos`, `gr` (GSM reboot), `fr` (factory reset)
+- OTA commands: `fw`, `fota`, `pu`, `lb`, `so`, `mr`, `rd`, `rp`, `pg`, `qos`, `gr` (GSM reboot), `fr` (factory reset); `gr` and `fr` also by PIN-protected SMS (1.1.4)
+- Payloads marked sent only on their MQTT PUBACK, each cooking payload with a message id `mid` (1.1.4)
+- Power-cut-safe session store with a store-full aggregate, and backup of stored sessions to the modem before an OTA update (1.1.4)
+- Bench debug mode on the CLI (`dbg -1` / `dbg -0`, factory mode) (1.1.4)
 - Factory CLI and GSM bridge mode for provisioning
 - SIM APN selection (Onomondo / Aeris) from ICCID prefix
 
@@ -44,7 +47,8 @@ eCOOK3_firmware_OTA/
 ├── utilities/           Board support and middleware
 ├── MDK_ARMv5/           Keil µVision 5 project (HT32F54253)
 ├── RELEASE/             Shipped .hex images (latest + Archives/)
-└── docs/                Firmware specification, changelog, diagrams
+├── sim/                 Host simulation of the AP firmware (Linux, gcc)
+└── docs/                Firmware specification, changelog, 1.1.4 specs, diagrams
 ```
 
 ## Documentation
@@ -54,18 +58,28 @@ eCOOK3_firmware_OTA/
 | [docs/eCOOK3_Firmware_Specification.md](docs/eCOOK3_Firmware_Specification.md) | Firmware specification (architecture, FSM, OTA, payloads) |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Release overview, hex files, fixes, and GitHub Release notes |
 | [RELEASE/](RELEASE/) | Combined (IAP+AP) and AP-only hex images |
+| [docs/eCook3_1.1.4_handover_brief.md](docs/eCook3_1.1.4_handover_brief.md) | 1.1.4 scope, requirements and constraints |
+| [docs/eCook3_1.1.4_design_decisions.md](docs/eCook3_1.1.4_design_decisions.md) | 1.1.4 changes against 1.1.3.1 and the reasons |
+| [docs/eCook3_1.1.4_memory_plan.md](docs/eCook3_1.1.4_memory_plan.md) | Flash, RAM and stack budget with map-file figures |
+| [docs/eCook3_1.1.4_test_plan.md](docs/eCook3_1.1.4_test_plan.md) | 1.1.4 test plan; test cases and reports are next to it in `docs/` |
+| [docs/eCook3_1.1.4_KI_recheck.md](docs/eCook3_1.1.4_KI_recheck.md) | KI-01 to KI-06 re-check |
 
 ## Development environment
 
 - **IDE:** Keil µVision 5
-- **Compiler:** ARM MDK Compiler Version 5 [V 5.06 update 7 (build 960)]
+- **Compiler:** ARM MDK Compiler Version 5 [V 5.06 update 7 (build 960)]; application at `-O2` from 1.1.4, MicroLIB, one ELF section per function
 - **Target MCU:** HT32F54253
 - **Factory / recovery flash:** e-Link32 Pro ICP Tool with the combined hex in `RELEASE/`
 
 ## Building and flashing
 
 1. Open the Keil workspace under `MDK_ARMv5/` and build the IAP + AP images.
-2. For first-time flash, factory programming, or recovery, program the combined hex with **e-Link32 Pro ICP Tool**. Current release: [RELEASE/eC3_113_11082026.hex](RELEASE/eC3_113_11082026.hex).
-3. For OTA/FOTA on devices that already have IAP, use the AP-only image: [RELEASE/eC3_113_AP_11082026.hex](RELEASE/eC3_113_AP_11082026.hex).
+2. For first-time flash, factory programming, or recovery, program the combined hex with **e-Link32 Pro ICP Tool**. Current release (1.1.3.1): [RELEASE/eC3_1131_23092026.hex](RELEASE/eC3_1131_23092026.hex).
+3. For OTA/FOTA on devices that already have IAP, use the AP-only image: [RELEASE/eC3_1131_AP_23092026.hex](RELEASE/eC3_1131_AP_23092026.hex).
+4. 1.1.4 is in development on branch `fw_1.1.4` (test string `1.1.4_cl_t1`). It changes the AP image only; the IAP bootloader must stay as fielded. After each build, compare the AP load-region size and RAM in `MDK_ARMv5/HT32/54253/List/HT32.map` with `docs/eCook3_1.1.4_memory_plan.md`.
+
+## Testing without hardware
+
+`sim/run.sh` builds the AP sources for the host against a modelled A7682E modem, flash and board, and runs the scenarios; `sim/run.sh T7` runs only IDs starting with `T7`. Needs Linux with `gcc-multilib` (and `qemu-user` where page 0 cannot be mapped). Results of earlier runs are in `sim/results/`.
 
 Release notes, known issues, and test links are in [docs/CHANGELOG.md](docs/CHANGELOG.md).

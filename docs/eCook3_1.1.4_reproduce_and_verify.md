@@ -132,8 +132,8 @@ Store format note: a deleted record is now marked by programming its first word 
 | Daily connection log on the modem file system | Not done |
 | Battery charge / discharge state | Not done |
 | SMS commands | Deferred, as agreed |
-| `tsf`, `tx_payload_crc` feasibility; KI-01 to KI-06 review | Not done |
-| README / CHANGELOG entry for 1.1.3.1 and 1.1.4 | Not done |
+| `tsf`, `tx_payload_crc` feasibility; KI-01 to KI-06 review | KI review done 2026-12-16 (`docs/eCook3_1.1.4_KI_recheck.md`); `tsf` / `tx_payload_crc` not done |
+| README / CHANGELOG entry for 1.1.3.1 and 1.1.4 | Done 2026-12-16; the 1.1.3.1 change list itself is not in the repository and still needs filling in |
 
 ## 6. What only hardware can show
 
