@@ -36,10 +36,9 @@ void fw_cli(const char *line) {
 void fw_add_sessions(int n) {
     for (int i = 0; i < n; i++) {
         int32_t c = Emulated_EEPROM_Read_Cooking_Session_Num();
-        if (c >= (int32_t)COOK_SESSION_MAX_COUNT) break;
+        if (c >= (int32_t)COOK_SESSION_MAX_COUNT || Emulated_EEPROM_Cook_Store_Full()) break;
         long on = 1796500000L + c * 600L + S->salt;
         Emulated_EEPROM_Write_Cook_Session((uint32_t)c, (c & 1) ? 'R' : 'L', on, on + 300 + (c % 7) * 10, (uint16_t)(1 + (c % 9)), 4.0f, 230.0f);
-        Emulated_EEPROM_Write_Cooking_Session_Num(c + 1);
     }
 }
 extern uint32_t nerr;
@@ -51,19 +50,44 @@ uint32_t fw_nerr(void) { return nerr; }
 uint32_t fw_param_word(int index) { return ((uint32_t *)&g_params)[index]; }
 #ifndef VARIANT_BASELINE
 #include "cli.h"
+#include "Payload.h"
 void fw_debug(int on) { debugModeSet(on ? TRUE : FALSE); }
 #endif
 #ifndef VARIANT_BASELINE
 /* OTA backup tests */
 void fw_add_mono(int s) { extern volatile unsigned long mono_time; mono_time += (unsigned long)s; }   /* 1.1.4 once: skip time */
 void fw_set_fold(int lo) { g_params.iccid_fold_lo = (uint32_t)lo; g_params.iccid_fold_hi = 0; }
-void fw_add_agg(int unused) { (void)unused; Emulated_EEPROM_Overwrite_Last_Cook_Session('A', 7200L, 9L, 450, 12.5f, 13.25f); }
+/* D-16 wear tests: session writes straight to the store API. onT keeps rising across resets (t_scratch[7]). */
+static long wr_next_on(void) { if (S->t_scratch[7] < 1797000000u) S->t_scratch[7] = 1797000000u; S->t_scratch[7] += 600u; return (long)S->t_scratch[7]; }
+void fw_wr_cycle(int n) {        /* n sessions, each uploaded (deleted) at once */
+    for (int i = 0; i < n; i++) {
+        long on = wr_next_on();
+        Emulated_EEPROM_Write_Cook_Session(0, (i & 1) ? 'R' : 'L', on, on + 300, 5, 4.0f, 230.0f);
+        int32_t c = Emulated_EEPROM_Read_Cooking_Session_Num();
+        if (c > 0) Emulated_EEPROM_Delete_Cook_Sessions_Range(0, (uint32_t)c);
+    }
+}
+void fw_wr_cook(int n) {         /* n sessions, stored as FSM.c does (fold when full) */
+    for (int i = 0; i < n; i++) {
+        long on = wr_next_on();
+        char pan = (i & 1) ? 'R' : 'L';
+        if (Emulated_EEPROM_Cook_Store_Full()) cookStoreFullFold(pan, on, on + 300, 5, 4.0f, 230.0f);
+        else Emulated_EEPROM_Write_Cook_Session(0, pan, on, on + 300, 5, 4.0f, 230.0f);
+    }
+}
+void fw_wr_delete_newest(int n) { int32_t c = Emulated_EEPROM_Read_Cooking_Session_Num(); if (n > c) n = c; if (n > 0) Emulated_EEPROM_Delete_Cook_Sessions_Range((uint32_t)(c - n), (uint32_t)n); }
+void fw_wr_delete_oldest(int n) { int32_t c = Emulated_EEPROM_Read_Cooking_Session_Num(); if (n > c) n = c; if (n > 0) Emulated_EEPROM_Delete_Cook_Sessions_Range(0, (uint32_t)n); }
+void fw_add_agg(int unused) { (void)unused; Emulated_EEPROM_Write_Aggregate(7200L, 9L, 450, 12.5f, 13.25f); }
 #endif
 void fw_force_meta(int unused) { (void)unused; metaForceRequest(); }
 #ifndef VARIANT_BASELINE
 #endif
 void fw_erase_all(int unused) { (void)unused; Emulated_EEPROM_Erase_All_Cook_Sessions(); }
 int  fw_max_sessions(void) { return (int)COOK_SESSION_MAX_COUNT; }
+int  fw_store_capacity(void) { return (int)COOK_SESSION_MAX_COUNT - 1; }   /* one slot stays FREE (ring head) */
+int  fw_store_full(void) { return Emulated_EEPROM_Cook_Store_Full() ? 1 : 0; }
+int  fw_ring_head(void) { return (int)Emulated_EEPROM_Cook_Ring_Head(); }
+int  fw_has_agg(long *count) { CookSession a; if (!Emulated_EEPROM_Read_Aggregate(&a)) return 0; if (count) *count = a.offT; return 1; }
 int  fw_record(int index, long *onT, long *offT, int *pwr, float *ag, float *vg) {
     CookSession s = Emulated_EEPROM_Read_Cook_Session((uint32_t)index);
     if (onT) *onT = s.onT; if (offT) *offT = s.offT; if (pwr) *pwr = s.pwr; if (ag) *ag = s.Ag; if (vg) *vg = s.Vg;

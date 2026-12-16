@@ -28,7 +28,7 @@ static void t_option_page_overlap(void) {
     begin("R-06", "Session store and the option-byte page (0x1FC00)");
     new_device();
     sim_post(fw_add_sessions, 2000);
-    for (int i = 0; i < 2000 && fw_session_count() < fw_max_sessions(); i++) sim_run_ms(50);
+    for (int i = 0; i < 2000 && fw_session_count() < fw_store_capacity(); i++) sim_run_ms(50);
     int max = fw_session_count(); uint32_t end = 0x19000u + (uint32_t)max * 20u;
     FIXEDF(end <= 0x1FC00u, "full store ends before the option-byte page", DETAIL("%d sessions, store ends at 0x%05X", max, end));
     sim_post(fw_erase_all, 0); sim_run_ms(500);
@@ -36,7 +36,7 @@ static void t_option_page_overlap(void) {
     FIXEDF(w == 0xFFFFFFFFu, "nothing left behind in the option-byte page after a full erase", DETAIL("word at 0x1FC04 = 0x%08X", w));
     S->salt = 123457;                                                 /* different data the second time */
     sim_post(fw_add_sessions, 2000);
-    for (int i = 0; i < 2000 && fw_session_count() < fw_max_sessions(); i++) sim_run_ms(50);
+    for (int i = 0; i < 2000 && fw_session_count() < fw_store_capacity(); i++) sim_run_ms(50);
     FIXEDF(S->nor_violations == 0, "refilling the store never programs a slot that was not erased", DETAIL("%u writes onto non-erased flash (corrupt records)", S->nor_violations));
 }
 
@@ -45,23 +45,25 @@ static void t_store_full(void) {
     begin("R-07", "Store full: two more cooking sessions, then upload everything");
     new_device(); S->m_connect_ok = 0;
     sim_post(fw_add_sessions, 2000);
-    for (int i = 0; i < 2000 && fw_session_count() < fw_max_sessions(); i++) sim_run_ms(50);
+    for (int i = 0; i < 2000 && fw_session_count() < fw_store_capacity(); i++) sim_run_ms(50);
     int max = fw_session_count();
     stove_on(); sim_run_ms(3000);
     cook_one_session(20); cook_one_session(30);
     FIXEDF(S->hardfaults == 0, "no hardfault when a session ends with the store full", DETAIL("%d hardfault(s): %s", S->hardfaults, S->fault_reason));
     long on = 0, off = 0; int pwr = 0; float e = 0, g = 0;
-    int pan = fw_record(max - 1, &on, &off, &pwr, &e, &g);
-    FIXEDF(pan == 'A' && off == 3, "last slot holds an aggregate of 3 sessions (the old last one + 2 new), nothing overwritten",
-           DETAIL("last record pan '%c', count field %ld, total secs %ld", pan, off, on));
-    CHECKF(fw_session_count() == max, "count stays at the limit", DETAIL("%d", fw_session_count()));
+    int pan = fw_record(max, &on, &off, &pwr, &e, &g);
+    int praw = fw_record(max - 1, NULL, NULL, NULL, NULL, NULL);
+    /* D-16: the aggregate starts with the first session that does not fit; every raw record stays */
+    FIXEDF(pan == 'A' && off == 2 && (praw == 'L' || praw == 'R'), "newest record is an aggregate of the 2 sessions that did not fit, nothing overwritten",
+           DETAIL("newest pan '%c', count field %ld, total secs %ld; newest raw pan '%c'", pan, off, on, praw));
+    CHECKF(fw_session_count() == max + 1, "count = full raw store + the aggregate", DETAIL("%d", fw_session_count()));
     sim_post(fw_press_onoff, 0); sim_run_ms(3000);
     S->m_connect_ok = 1; S->npub = 0;
     on_and_connect();
     for (int i = 0; i < 400 && fw_session_count() > 0; i++) { keep_on_idle(); sim_run_ms(30000); }   /* 1.1.4: uploads only while on */
     int uniq = delivered_sessions(&agg);
     const sim_pub_t *first = NULL; for (unsigned i = 0; i < S->npub; i++) if (strstr(S->pubs[i].payload, "Cook")) { first = &S->pubs[i]; break; }
-    FIXEDF(first && strstr(first->payload, "\"CookAgg\":{\"count\":3"), "first upload is the aggregate in essential format", first ? first->payload : "none");
+    FIXEDF(first && strstr(first->payload, "\"CookAgg\":{\"count\":2"), "first upload is the aggregate in essential format", first ? first->payload : "none");
     FIXEDF(fw_session_count() == 0 && uniq + agg == max + 2, "every session accounted for at the broker", DETAIL("%d single + %d in aggregate = %d of %d cooked", uniq, agg, uniq + agg, max + 2));
     CHECKF(S->nor_violations == 0, "no write onto non-erased flash", DETAIL("%u", S->nor_violations));
 }

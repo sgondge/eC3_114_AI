@@ -185,7 +185,7 @@ static void bk_t3_15(void) {
 }
 
 static void bk_full_store(void) {
-    begin("BK-06", "Full store (1381 sessions + store-full aggregate in the last slot): backup, verify, restore");
+    begin("BK-06", "Full store (1381 sessions + store-full aggregate in the journal): backup, verify, restore");
     bk_request_update(0, 44, 1);
     sim_post(fw_add_sessions, fw_max_sessions() - 1);
     for (int i = 0; i < 600 && fw_session_count() < fw_max_sessions() - 1; i++) sim_run_ms(100);
@@ -193,7 +193,7 @@ static void bk_full_store(void) {
     for (int i = 0; i < 600 && fw_session_count() < fw_max_sessions(); i++) sim_run_ms(100);
     bk_take_snapshot();
     long on; int pan = fw_record(bk_snap_n - 1, &on, NULL, NULL, NULL, NULL);
-    CHECKF(bk_snap_n == fw_max_sessions() && pan == 'A', "store full, aggregate in the last slot", DETAIL("%d stored, last pan '%c'", bk_snap_n, pan));
+    CHECKF(bk_snap_n == fw_max_sessions() && pan == 'A', "store full, aggregate is the newest record", DETAIL("%d stored, last pan '%c'", bk_snap_n, pan));
     bk_until_reboot(600000);
     sim_file_t *f = modem_file("eC3_bk.bin");
     CHECKF(S->iap_entries == 1 && f && f->len == 36u + 40u * (uint32_t)bk_snap_n, "verified backup, 55,316 characters",
@@ -202,7 +202,7 @@ static void bk_full_store(void) {
     uint32_t t0 = S->now_ms;
     for (int i = 0; i < 600 && !bk_done(); i++) sim_run_ms(500);
     printf("  %-11s restore finished %.1f s after the reboot\n", "info", (S->now_ms - t0) / 1000.0);
-    CHECKF(bk_same_as_snapshot(), "all 1382 records restored in order, the aggregate back in the last slot", DETAIL("stored %d", fw_session_count()));
+    CHECKF(bk_same_as_snapshot(), "all 1382 records restored in order, the aggregate back in the journal", DETAIL("stored %d", fw_session_count()));
     CHECKF(S->hardfaults == 0 && S->nor_violations_store == 0, "no fault, no write onto non-erased flash in the session store", DETAIL("%d %u", S->hardfaults, S->nor_violations_store));
 }
 

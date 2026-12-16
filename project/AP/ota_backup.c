@@ -292,14 +292,14 @@ static uint8_t bk_put(uint16_t i, const uint8_t *b) {
     memcpy(&ag, b + 12, 4);
     memcpy(&vg, b + 16, 4);
     if (b[0] == (uint8_t)COOK_AGG_PAN) {
-        if (Emulated_EEPROM_Read_Last_Slot(&s)) {
+        if (Emulated_EEPROM_Read_Aggregate(&s)) {
             bk_pack(&s, cur);
             if (memcmp(cur, b, 20) == 0) {
                 return 0;
             }
         }
-        return (uint8_t)(Emulated_EEPROM_Overwrite_Last_Cook_Session((char)b[0], (long)le32(b + 1), (long)le32(b + 5),
-                                                                     le16(b + 9), ag, vg) == SUCCESS);
+        return (uint8_t)(Emulated_EEPROM_Write_Aggregate((long)le32(b + 1), (long)le32(b + 5),
+                                                         le16(b + 9), ag, vg) == SUCCESS);   /* journal (D-16) */
     }
     n = Emulated_EEPROM_Read_Cooking_Session_Num();
     if ((int32_t)i < n) {
@@ -377,7 +377,6 @@ static bool bk_restore(void) {
     if (r <= 0) {
         return false;                                   /* file kept on the modem for the next boot */
     }
-    (void)Emulated_EEPROM_Write_Cooking_Session_Num(Emulated_EEPROM_Read_Cooking_Session_Num());
     if (!bk_at("AT+FSRENAME=%s," BK_DONE, BK_BIN).success) {
         if (bk_open(BK_DONE, 1u)) {                     /* no FSRENAME: write a marker, then drop the .bin */
             bk_tx("1", 1);

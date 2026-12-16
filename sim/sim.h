@@ -129,6 +129,10 @@ void fw_force_meta(int unused);   /* OTA "mr" */
 uint32_t fw_param_word(int index);
 void fw_erase_all(int unused);
 int  fw_max_sessions(void);
+int  fw_store_capacity(void);      /* raw records a blank store takes before the aggregate starts (D-16) */
+int  fw_store_full(void);
+int  fw_ring_head(void);
+int  fw_has_agg(long *count);
 int  fw_record(int index, long *onT, long *offT, int *pwr, float *ag, float *vg);
 int  fw_session_count(void);
 int  fw_state(void);

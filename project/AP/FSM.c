@@ -199,7 +199,6 @@ void closeSession(CookingSession* session) {
                              (unsigned int)session->power, (unsigned int)(session->offTime - session->onTime),
                              (int)(globalPayload.stat.Ag * 1000.0f), (int)globalPayload.stat.Vg);
                     }
-                    Emulated_EEPROM_Write_Cooking_Session_Num(sess_count + 1);
                 }
             }
         }

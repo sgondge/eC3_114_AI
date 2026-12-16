@@ -11,14 +11,21 @@
 #define SECRET_KEY_ADDRESS 0x00002C04
 
 #define NUMBER_COOKING_SESSIONS_ADDRESS 	0x00018C00
+/* 1.1.4 (D-16): the session counter word is retired. Its page holds the aggregate journal: a magic word,
+ * then 51 append-only 20-byte entries ('A' aggregate snapshot, 'T' no aggregate, 'E' erase-ahead in progress). */
+#define AGJ_ADDR    NUMBER_COOKING_SESSIONS_ADDRESS
+#define AGJ_MAGIC   0x314A4741u   /* "AGJ1" */
+#define AGJ_ENTRIES 51u
 #define COOK_SESSION_BASE_ADDR 0x00019000
 /* 1.1.4: the store ends at the last byte before the option-byte page (0x0001FC00). It was 0x0001FF00,
  * which put the last 38 slots inside that page, where they could be written but never erased.
  * COOK_SESSION_BASE_ADDR is unchanged. COOK_SESSION_MAX_COUNT becomes 1382 (was 1420). */
 #define COOK_SESSION_MAX_ADDR 0x0001FBFF
-/* 1.1.4: when the store is full the last slot holds an aggregate of every further session instead of
- * being overwritten. Marked by this pan value; fields: onT = total seconds, offT = session count,
- * pwr = average power in watts, Ag = sum of configured energy (Wh), Vg = sum of measured energy (Wh). */
+/* 1.1.4: when the store is full every further session is folded into one aggregate record instead of
+ * overwriting anything. Since D-16 it is kept in the aggregate journal (AGJ_ADDR), not in a store slot, and
+ * the index API presents it as the newest record. Marked by this pan value; fields: onT = total seconds,
+ * offT = session count, pwr = average power in watts, Ag = sum of configured energy (Wh),
+ * Vg = sum of measured energy (Wh). */
 #define COOK_AGG_PAN 'A'
 #define COOK_SESSION_SIZE      20
 #define COOK_SESSION_MAX_COUNT ((COOK_SESSION_MAX_ADDR - COOK_SESSION_BASE_ADDR + 1 - COOK_SESSION_SIZE) / COOK_SESSION_SIZE + 1)
@@ -71,6 +78,10 @@ int32_t Emulated_EEPROM_Read_Cooking_Session_Num(void);
 void intializeCookNum(void);
 bool Emulated_EEPROM_Cook_Store_Full(void);
 bool Emulated_EEPROM_Read_Last_Slot(CookSession *out);
+bool Emulated_EEPROM_Read_Aggregate(CookSession *out);
+ErrStatus Emulated_EEPROM_Write_Aggregate(long onT, long offT, uint16_t pwr, float Ag, float Vg);
+ErrStatus Emulated_EEPROM_Delete_Aggregate(void);
+uint32_t Emulated_EEPROM_Cook_Ring_Head(void);
 int32_t Emulated_EEPROM_Read_Cooking_Session_Num_Flash(void);
 ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void);
 ErrStatus Emulated_EEPROM_Delete_Cook_Sessions_Range(uint32_t start_index, uint32_t count);

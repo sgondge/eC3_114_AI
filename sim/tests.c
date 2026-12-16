@@ -265,6 +265,7 @@ static void t_debug_mode(void) {
 #include "tests_t11.inc"
 #ifndef VARIANT_BASELINE
 #include "tests_bk.inc"
+#include "tests_wr.inc"
 #endif
 
 typedef struct { const char *id; void (*fn)(void); } test_t;
@@ -302,6 +303,8 @@ static const test_t tests[] = {
     {"T11-13", t11_cli_erase}, {"T11-14", t11_factory_reset_key}, {"T11-15", t11_dummy}, {"T11-16", t11_essential_race}, {"T11-17", t11_current_whole_amps},
     {"T3-11", bk_t3_11_12}, {"T3-13", bk_t3_13}, {"T3-14", bk_t3_14}, {"T3-15", bk_t3_15}, {"BK-06", bk_full_store},
     {"BK-07", bk_power_cut_restore}, {"BK-08", bk_write_fails}, {"BK-09", bk_read_fails}, {"BK-10", bk_keys},
+    {"WR-01", wr_01}, {"WR-02", wr_02}, {"WR-03", wr_03}, {"WR-05", wr_05}, {"WR-06", wr_06}, {"WR-07", wr_07},
+    {"WR-10", wr_10}, {"WR-11", wr_11}, {"WR-12", wr_12}, {"WR-13", wr_13},
 #endif
 };
 

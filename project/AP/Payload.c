@@ -40,8 +40,6 @@
 #define NETWORK_INIT_ATTACH_BACKOFF_S 30
 #define NETWORK_RADIO_RESET_MAX 2
 
-extern uint16_t failpub;
-void storeFailedEraseRest(void);
 void MQTT_CheckPublishCook(void);
 /* 1.1.4 safe upload: why a cook publish is not confirmed. */
 #define COOK_FAIL_NOT_WRITTEN  0U   /* AT+CMQTTPUB never written: no result line can follow */
@@ -591,20 +589,20 @@ void cookStoreFullFold(char pan, long onT, long offT, uint16_t pwr_level, float 
 	uint32_t c1, s1, c2, s2, count;
 	double w1, e1, p1, w2, e2, p2;
 
-	if (!Emulated_EEPROM_Read_Last_Slot(&last)) {
-		/* last slot holds a deleted record: reuse it for this session as it is */
-		DLOG(DC_COOK, "full: last slot free, stored %c there", pan);
-		(void)Emulated_EEPROM_Overwrite_Last_Cook_Session(pan, onT, offT, pwr_level, Ag, Vg);
-		return;
-	}
 	add.pan = pan; add.onT = onT; add.offT = offT; add.pwr = pwr_level; add.Ag = Ag; add.Vg = Vg; add.PwrC = 0.0f;
-	cookRecordTotals(&last, &c1, &s1, &w1, &e1, &p1);
+	/* 1.1.4 (D-16): the aggregate lives in the journal page; no raw record is touched. The first session
+	 * that does not fit starts it. */
+	if (Emulated_EEPROM_Read_Aggregate(&last)) {
+		cookRecordTotals(&last, &c1, &s1, &w1, &e1, &p1);
+	} else {
+		c1 = 0U; s1 = 0U; w1 = 0.0; e1 = 0.0; p1 = 0.0;
+	}
 	cookRecordTotals(&add, &c2, &s2, &w2, &e2, &p2);
 	count = c1 + c2;
 	if (count == 0U) {
 		return;
 	}
-	if (Emulated_EEPROM_Overwrite_Last_Cook_Session(COOK_AGG_PAN, (long)(s1 + s2), (long)count,
+	if (Emulated_EEPROM_Write_Aggregate((long)(s1 + s2), (long)count,
 		(uint16_t)((w1 + w2) / (double)count), (float)(e1 + e2), (float)(p1 + p2)) != SUCCESS) {
 		DLOGE(DC_COOK, "full: fold of %c failed (flash write)", pan);
 		return;
@@ -615,10 +613,10 @@ void cookStoreFullFold(char pan, long onT, long offT, uint16_t pwr_level, float 
 
 /* The aggregate grew while its publish was waiting for the ack: keep only what was not in the payload. */
 static bool cookAggKeepRemainder(void) {
-	CookSession cur = Emulated_EEPROM_Read_Cook_Session(g_cook_chunk_start);
+	CookSession cur;
 	uint32_t count;
 	double sum_w;
-	if (cur.pan != COOK_AGG_PAN || (uint32_t)cur.offT <= (uint32_t)g_sent_agg.offT) {
+	if (!Emulated_EEPROM_Read_Aggregate(&cur) || (uint32_t)cur.offT <= (uint32_t)g_sent_agg.offT) {
 		return false;
 	}
 	count = (uint32_t)cur.offT - (uint32_t)g_sent_agg.offT;
@@ -627,7 +625,7 @@ static bool cookAggKeepRemainder(void) {
 	if (sum_w < 0.0) {
 		sum_w = 0.0;
 	}
-	(void)Emulated_EEPROM_Overwrite_Last_Cook_Session(COOK_AGG_PAN,
+	(void)Emulated_EEPROM_Write_Aggregate(
 		(long)((uint32_t)cur.onT - (uint32_t)g_sent_agg.onT), (long)count,
 		(uint16_t)(sum_w / (double)count), cur.Ag - g_sent_agg.Ag, cur.Vg - g_sent_agg.Vg);
 	return true;
@@ -1107,9 +1105,6 @@ void payloadSend(void){
 							if(Emulated_EEPROM_Read_Cooking_Session_Num() <= 0){
 							int32_t remaining;
 							payloadOffset=0;
-							if (failpub > 0) {
-								storeFailedEraseRest();
-							}
 							remaining = Emulated_EEPROM_Read_Cooking_Session_Num();
 							payloadState = PAYLOAD_IDLE;
 							if (remaining <= 0) {
@@ -1596,8 +1591,9 @@ bool sendCookingSessionsAggregated(void){
      * folded into it while this publish waits are not erased with it. */
     g_sent_is_agg = false;
     if (count > 0) {
-        CookSession last = Emulated_EEPROM_Read_Cook_Session(count - 1);
-        if (last.pan == COOK_AGG_PAN) {
+        CookSession last;
+        /* D-16: only the journal aggregate; a stray 'A' record in the store is deleted by index */
+        if (Emulated_EEPROM_Read_Aggregate(&last)) {
             g_sent_agg = last;
             g_sent_is_agg = true;
             g_cook_chunk_start = (uint16_t)(count - 1);
@@ -1679,7 +1675,7 @@ void sendCookingSessionsChunk(int offset) {
             (double)newest.Vg);
         if (written <= 0 || written >= (int)sizeof(buf)) return;
         g_sent_agg = newest;
-        g_sent_is_agg = true;
+        g_sent_is_agg = Emulated_EEPROM_Read_Aggregate(&g_sent_agg) ? true : false;   /* D-16: see above */
     } else {
         g_sent_is_agg = false;
 
@@ -2220,13 +2216,10 @@ void addErrC(long ts, uint8_t err){
     nerr++;
 }
 
-#define MAX_FAILED_OFFSETS 42
 #define MAX_RETRY_PUBLISH_RESP 5
 #define COOK_PUBLISH_ACK_TIMEOUT_S 65U   /* 1.1.4: was 60; lets the modem's own 60 s result arrive first */
 bool g_check_cook_publish = false;
 uint32_t g_cook_publish_check_start_time = 0;
-uint16_t failedOffsets[MAX_FAILED_OFFSETS];
-uint16_t failpub = 0;
 uint16_t failed_send_count = 0;
 
 void MQTT_CheckPublishCook(void) {
@@ -2340,8 +2333,13 @@ static void cookPublishAcked(void) {
         }
         /* 1.1.4: remove exactly the records that were in the acked payload. Sessions stored while
          * the publish was waiting sit after them and are kept (the delete compacts them down). */
-        if (g_sent_is_agg && cookAggKeepRemainder()) {
-            /* aggregate grew during the wait: the unsent part stays in the last slot */
+        if (g_sent_is_agg) {
+            /* 1.1.4 (D-16): the aggregate is handled by itself, not by index: a session appended during
+             * the wait cannot be taken for it. If it grew during the wait the unsent part stays. */
+            if (!cookAggKeepRemainder() && Emulated_EEPROM_Delete_Aggregate() != SUCCESS) {
+                cookPublishStop();
+                return;
+            }
         } else if (Emulated_EEPROM_Delete_Cook_Sessions_Range((uint32_t)g_cook_chunk_start, n) != SUCCESS) {
             cookPublishStop();
             return;
@@ -2369,11 +2367,18 @@ static void cookPublishAcked(void) {
         int32_t now = Emulated_EEPROM_Read_Cooking_Session_Num();
         if (n == 0U || now < (int32_t)n) {
             DLOGE(DC_COOK, "essential acked but store changed (%d < %u): nothing erased", (int)now, (unsigned int)n);
-        } else if (g_sent_is_agg && now == (int32_t)n && cookAggKeepRemainder()) {
+        } else if (g_sent_is_agg) {
+            /* 1.1.4 (D-16): the n-1 oldest raw records plus the aggregate were covered. Raw records stored
+             * during the wait are newer and are kept; so is anything folded into the aggregate meanwhile. */
             if (n > 1U) {
                 (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, (uint32_t)(n - 1U));
             }
-            DLOG(DC_COOK, "essential acked, %u covered erased, aggregate remainder kept", (unsigned int)(n - 1U));
+            if (cookAggKeepRemainder()) {
+                DLOG(DC_COOK, "essential acked, %u covered erased, aggregate remainder kept", (unsigned int)(n - 1U));
+            } else {
+                (void)Emulated_EEPROM_Delete_Aggregate();
+                DLOG(DC_COOK, "essential acked, %u covered erased with the aggregate", (unsigned int)(n - 1U));
+            }
         } else {
             DLOG(DC_COOK, "essential acked, deleting %u covered of %d", (unsigned int)n, (int)now);
             (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, n);
@@ -2564,54 +2569,6 @@ void checkMQTTConnection(void) {
             UART0_ClearRxBuffer();
         }
     }
-}
-
-int totalBlocks = 0;
-
-void storeFailedEraseRest(void){
-	totalBlocks = 0;
-	if (failpub == 0) {
-		return;
-	}
-	CookSession *sessions = (CookSession *)malloc(failpub * 2 * sizeof(CookSession));
-	if (sessions == NULL) {
-		failpub = 0;
-		return;
-	}
-	int totalSessions = Emulated_EEPROM_Read_Cooking_Session_Num();
-	
-	
-	for(int i=0; i<failpub; i++){
-		if (failedOffsets[i] >= totalSessions) {
-			free(sessions);
-			failpub = 0;
-			return;
-		}
-		int chunkSize = (totalSessions - failedOffsets[i] >= 2) ? 2 : (totalSessions - failedOffsets[i]);
-
-		for (int j = 0; j < chunkSize; j++) {
-			if (totalBlocks >= failpub * 2) break;
-			sessions[totalBlocks] = Emulated_EEPROM_Read_Cook_Session(failedOffsets[i] + j);
-			totalBlocks++;
-		}
-	}
-
-	if (totalBlocks > (int)COOK_SESSION_MAX_COUNT) {
-		free(sessions);
-		failpub = 0;
-		return; /* do not erase and restore a subset; that would discard sessions */
-	}
-
-	Emulated_EEPROM_Erase_All_Cook_Sessions();
-
-	for(int k =0; k<totalBlocks; k++){
-		Emulated_EEPROM_Write_Cook_Session(k, sessions[k].pan, sessions[k].onT, sessions[k].offT, sessions[k].pwr, sessions[k].Ag, sessions[k].Vg);
-	}
-
-	Emulated_EEPROM_Write_Cooking_Session_Num(totalBlocks);
-	failpub = 0;
-	
-	free(sessions);
 }
 
 void gracefulDisconnect(void){

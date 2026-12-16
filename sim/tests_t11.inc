@@ -243,12 +243,17 @@ static void t11_factory_reset_key(void) {
 }
 
 static void t11_dummy(void) {
-    begin("T11-15", "CLI cook -d N writes N bench records and stops at the store capacity");
+    begin("T11-15", "CLI cook -d N writes N bench records; past the store capacity they fold into the aggregate");
     offline_device(1); t11_factory();
     t11_cli("cook -d 7");
     CHECKF(fw_session_count() == 7, "7 records written", DETAIL("stored %d", fw_session_count()));
     t11_cli("cook -d 5000"); sim_run_ms(20000);
-    CHECKF(fw_session_count() == fw_max_sessions() && S->hardfaults == 0 && S->nor_violations == 0, "stops at capacity, no fault", DETAIL("stored %d of %d", fw_session_count(), fw_max_sessions()));
+    long agg = 0; int has = fw_has_agg(&agg);
+    CHECKF(has && fw_session_count() == fw_store_capacity() + 1 && agg == 5007 - fw_store_capacity() && S->hardfaults == 0,
+           "store filled with raw records, the rest folded into the aggregate, no fault",
+           DETAIL("stored %d (raw capacity %d), aggregate %ld", fw_session_count(), fw_store_capacity(), has ? agg : -1L));
+    CHECKF(sim_log_has("folding the rest into the aggregate") && sim_log_has("folded into the aggregate (aggregate holds"), "CLI reports the fold", "");
+    CHECKF(S->nor_violations_store == 0, "no write onto non-erased flash in the store", DETAIL("%u", S->nor_violations_store));
 }
 
 static int t11_agg_written(void) { return sim_count_pubs("CookAgg", 0) >= 1; }

@@ -1332,6 +1332,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									int32_t num_d = on;
 									int32_t idx_d = Emulated_EEPROM_Read_Cooking_Session_Num();
 									int32_t written = 0;
+									int32_t folded = 0;
 									int32_t i_d;
 									if (num_d <= 0) {
 										my_fprintf(thisUsart, "\nERROR: count must be > 0\n");
@@ -1340,11 +1341,6 @@ int cli(HT_USART_TypeDef *thisUsart) {
 										/* 1.1.4 fix: the record holds the power LEVEL (index into POWER_LEVEL), not watts */
 										const uint16_t pwr_table[9] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 										for (i_d = 0; i_d < num_d; i_d++) {
-											if (idx_d >= (int32_t)COOK_SESSION_MAX_COUNT) {
-												my_fprintf(thisUsart, "\nFlash full at %d/%d, stopped early\n",
-												           idx_d, COOK_SESSION_MAX_COUNT);
-												break;
-											}
 											seed = seed * 1664525UL + 1013904223UL;
 											char pan_d = ((seed & 0x1) == 0) ? 'L' : 'R';
 											uint16_t pwr_d = pwr_table[(seed >> 4) % 9];
@@ -1353,7 +1349,19 @@ int cli(HT_USART_TypeDef *thisUsart) {
 											long offT_d = onT_d + (long)dur_d;
 											float ag_d = 3.0f + (float)((seed >> 12) % 50) * 0.1f;
 											float vg_d = 210.0f + (float)((seed >> 16) % 21);
-											ErrStatus res_d = Emulated_EEPROM_Write_Cook_Session(
+											ErrStatus res_d;
+											WDT_Restart();
+											if (Emulated_EEPROM_Cook_Store_Full()) {
+												/* D-16: same path as a real session when the store is full: fold into the aggregate */
+												if (folded == 0) {
+													my_fprintf(thisUsart, "\nStore full at %d records, folding the rest into the aggregate\n",
+													           (int)idx_d);
+												}
+												cookStoreFullFold(pan_d, onT_d, offT_d, pwr_d, ag_d, vg_d);
+												folded++;
+												continue;
+											}
+											res_d = Emulated_EEPROM_Write_Cook_Session(
 												(uint32_t)idx_d, pan_d, onT_d, offT_d, pwr_d, ag_d, vg_d);
 											if (res_d == SUCCESS) {
 												idx_d++;
@@ -1363,9 +1371,12 @@ int cli(HT_USART_TypeDef *thisUsart) {
 												break;
 											}
 										}
-										if (written > 0) {
-											Emulated_EEPROM_Write_Cooking_Session_Num(idx_d);
-											my_fprintf(thisUsart, "\n%d dummy session(s) written (total: %d)\n", written, idx_d);
+										if (written > 0 || folded > 0) {
+											CookSession agg_d;
+											long agg_n = Emulated_EEPROM_Read_Aggregate(&agg_d) ? agg_d.offT : 0L;
+											my_fprintf(thisUsart, "\n%d dummy session(s) written, %d folded into the aggregate (aggregate holds %ld)."
+											           " Records stored: %d\n", (int)written, (int)folded, agg_n,
+											           (int)Emulated_EEPROM_Read_Cooking_Session_Num());
 										}
 									}
 								}

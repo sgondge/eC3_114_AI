@@ -34,6 +34,7 @@ Almost all of the change is in three files: `Payload.c` (publish and confirmatio
 | D-13 | PB2 5 V detect shortens switch-off, only on boards where PB2 has been seen high | Slow mains-off detection (ISS-15), legacy boards must keep working | `main.c` |
 | D-14 | Debug mode from the CLI (`dbg -1`/`dbg -0`), categorised lines, RAM only | No way to see AT traffic and publish results on a bench unit | `dbg_log.c`, `cli.c`, `UART0.c`, log lines across the AP |
 | D-15 | Static-analysis clean-up, including four real bug fixes | cppcheck report now shows 0 findings for the application | many |
+| D-16 | Ring store with lazy erase, aggregate in a journal page, counter word retired, linker size limit | Flash wear: three pages would pass 10,000 erases well inside the 10-year life; D-08 fold could lose ~51 sessions on a power cut | `EEPROM.c/.h`, `Payload.c`, `FSM.c`, `ota_backup.c`, `cli.c`, `linker.lin` |
 
 Section 6 lists changes in the tree that are not design decisions and must be settled before this is committed or built for any unit other than the bench stove. The most serious one: `eCooker.c` now writes serial ID 298851081 at every boot.
 
@@ -215,6 +216,8 @@ On upload the aggregate is sent alone as a `CookAgg` message, then normal chunks
 
 Simulation: R-07 (1,384 of 1,384 sessions accounted for).
 
+**Superseded in part by D-16 (2026-12-16):** the aggregate no longer sits in the last slot and the fold no longer erases a store page; the payload behaviour above is unchanged.
+
 ### D-09 Firmware update guards
 
 **Before:** `update()` started as soon as the stove was off. The bootloader erases the whole application area, which includes the session store, so un-uploaded sessions were lost on every update. `fileSwitch()` rebooted into the bootloader if a `.hex` file existed, whatever its content. The bootloader erases the application before it reads the file, so a truncated download left no application.
@@ -314,6 +317,30 @@ The cppcheck report for the application now shows 0 findings. Most edits are ren
 | `TouchFunction.c` | Key-enable mask shifted an `int` by up to 31 bits. Operands are now `u32`. |
 
 Four suppressions were added, each with its reason in the comment (`I2C0.c`, `I2C1.c`, `IAP/BFTM0.c`, `cli.c`).
+
+### D-16 Flash wear for a 10-year life (2026-12-16)
+
+Spec: `eCook3_1.1.4_store_full_and_flash_wear_spec.md`.
+
+**Before:** writes restarted at slot 0 and `cook_reclaim()` erased emptied pages after every delete, so page `0x19000` was erased about once per upload. The counter word at `0x18C00` was rewritten (page erase) after every store and every delete. Once the store was full, every fold erased and rewrote the last store page (D-08). At 20 sessions a day each of these pages passes 10,000 erases in well under 10 years (73,060 to 146,000).
+
+**Now**
+
+- Ring store: new records go after the newest one and wrap; a page is erased only when the write position needs it and only if no live record overlaps it. Boot finds the position from the FREE slots, which only exist between the newest and the oldest record. A full 1.1.3.1 store (no FREE slot) is read in slot order.
+- Store-full aggregate in the old counter page as an append-only journal (`'A'` snapshot, `'T'` none, `'E'` erase-ahead in progress), presented by the index API as the newest record. The aggregate starts with the first session that does not fit; no raw record is folded.
+- Counter word retired; `storeFailedEraseRest()` removed; aggregate acknowledged by `Delete_Aggregate()` / the remainder instead of its index.
+- `linker.lin`: `AP 0x00003000 0x00015C00`.
+
+**Why this way:** keeps the store address, record format and IAP unchanged, and reads older stores as they are. One extra page was available (the counter page); a second, which a fully power-safe journal would need, is not.
+
+**What it costs / open**
+
+- A power cut inside a journal compaction (once per 51 journal writes) can lose the aggregate, not raw records (WR-06: 6 of 24 cut positions).
+- After a partial LIFO drain, deleted slots that share a page with a live record are reused only when that page empties.
+- Params page `0x2C00` (serial, key, params) not changed: `lb` costs two erases, each risking the serial and key. Open (spec decision 3).
+- Not built in Keil; size to be confirmed from `HT32.map`.
+
+Simulation: WR-01 to WR-12 (35 checks pass); worst store page 14 erases in 20,000 sessions, journal 98 erases in 5,000 folds. Full suite 459 passed / 30 failed, same 30 as before.
 
 ---
 
