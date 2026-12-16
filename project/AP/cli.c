@@ -1284,11 +1284,11 @@ int cli(HT_USART_TypeDef *thisUsart) {
 								else if (strcmp(input, "meta -g") == 0){
 									my_fprintf(thisUsart, "\n%s\n",globalPayload.devID.loc);
 								}
-								else if (sscanf(input, "led -r%d %d", &idx, &on) == 2) {
+								else if (strScan(input, "led -r%d %d", &idx, &on) == 2) {
 										LEDC_redLED(idx, (bool)on);
 								}
 								
-								else if (sscanf(input, "led -s%d", &on) == 1){
+								else if (strScan(input, "led -s%d", &on) == 1){
 									switch(on){
 										case 0:
 											clearSevenSegDisplay();
@@ -1299,7 +1299,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									}										
 								}
 								
-								else if (sscanf(input, "led -c%d %c", &idx, &col) == 2){
+								else if (strScan(input, "led -c%d %c", &idx, &col) == 2){
 									switch(col){
 										case 'r':
 											LEDC_rgbLED(idx, true, false, false);
@@ -1328,7 +1328,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									my_fprintf(thisUsart, "Erase ALL cooking data? Type y to confirm, n to cancel\n");
 									cookEraseConfirmationPending = true;
 								}
-								else if (sscanf(input, "cook -d %d", &on) == 1) {
+								else if (strScan(input, "cook -d %d", &on) == 1) {
 									int32_t num_d = on;
 									int32_t idx_d = Emulated_EEPROM_Read_Cooking_Session_Num();
 									int32_t written = 0;

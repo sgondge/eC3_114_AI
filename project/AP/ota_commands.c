@@ -224,7 +224,7 @@ static bool pu_apply_metaFreqHz(cJSON* node, void* ctx, char* err, size_t err_sz
     if (cJSON_IsNumber(node)) {
         hz = node->valuedouble;
     } else if (cJSON_IsString(node) && node->valuestring) {
-        hz = atof(node->valuestring);
+        hz = strtod(node->valuestring, NULL);   /* 1.1.4: was atof (same result) */
     } else {
         snprintf(err, err_sz, "metaFreqHz must be number or string");
         return false;

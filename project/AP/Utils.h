@@ -131,6 +131,8 @@ const char* findHexFilenameInFSLS(void);
 void strlcpy0(char *dst, const char *src, size_t dstsz);
 //bool mqtt_send_action_response(const char *type, int cid, bool ok, const char *msg, int qos);
 bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos);
+/* 1.1.4: sscanf subset (%d %c %s %[..]), so the scanf library is not linked. Returns conversions, -1 at end of input. */
+int strScan(const char *s, const char *fmt, ...);
 /** 1.1.4: fold the ICCID digits into the stored value used by "mid"; writes flash only when it changed. */
 void iccidFreezeUpdate(const char *iccid_digits);
 /** 1.1.4: true if the downloaded firmware file on the modem has a plausible size and ends with the

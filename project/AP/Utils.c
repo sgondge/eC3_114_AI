@@ -271,43 +271,41 @@ void shutoff_func(void){
 
 bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
 {
-    cJSON *root = cJSON_CreateObject();
-    if (!root) return false;
-
-    // Always include cid, ok, and sid
-    cJSON_AddNumberToObject(root, "cid", cid);
-    cJSON_AddBoolToObject(root, "ok", ok);
-    uint32_t sid = Emulated_EEPROM_Read_Serial_ID();
-    cJSON_AddNumberToObject(root, "sid", sid);
-
-    if (type && (strcmp(type, "pu") == 0 || strcmp(type, "rp") == 0 || strcmp(type, "qos") == 0)) {
-        // Parameter update or read params: always return all params
-        cJSON *params = cJSON_CreateObject();
-        if (!params) { cJSON_Delete(root); return false; }
-
-        cJSON_AddNumberToObject(params, "ka", g_params.keep_alive_s);
-				cJSON_AddNumberToObject(params, "ps", g_params.persistent_flag);
-        cJSON_AddStringToObject(params, "pm", (g_params.payload_mode == 0) ? "all" : "essential");
-        cJSON_AddStringToObject(params, "cs", (g_params.conn_strategy == 0) ? "always_on" : (g_params.conn_strategy == 1) ? "on_demand" : "once");
-
-        cJSON_AddNumberToObject(params, "mp", g_params.max_power_w);
-        cJSON_AddNumberToObject(params, "mpi", g_params.meta_payload_interval_s);
-				
-				char cem[6];
-				snprintf(cem, sizeof(cem), "%dX%dX%d",
-								 g_params.send_cooking_sessions ? 1 : 0,
-								 g_params.send_error_payloads ? 1 : 0,
-								 g_params.send_meta_payloads ? 1 : 0);
-				cJSON_AddStringToObject(params, "CEM", cem);
-				cJSON_AddNumberToObject(params, "ncb", g_params.num_cooking_blocks);
-				cJSON_AddNumberToObject(params, "qos", g_params.mqtt_qos);
-
-        cJSON_AddItemToObject(root, "params", params);
-    }
-
-    char *payload = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
+    /* 1.1.4: the reply is written with snprintf instead of cJSON_PrintUnformatted. Same keys, same order,
+     * same number format (every value is an integer). This drops cJSON's print code, whose print_number()
+     * kept the scanf library linked, and cuts the heap used per reply from ~1 KB of cJSON nodes to one buffer.
+     * Longest possible reply is about 220 characters. */
+    const size_t payload_sz = 256U;
+    char *payload = (char *)malloc(payload_sz);
     if (!payload) return false;
+
+    uint32_t sid = Emulated_EEPROM_Read_Serial_ID();
+    int len = snprintf(payload, payload_sz, "{\"cid\":%d,\"ok\":%s,\"sid\":%lu",
+                       cid, ok ? "true" : "false", (unsigned long)sid);
+
+    if (len > 0 && type && (strcmp(type, "pu") == 0 || strcmp(type, "rp") == 0 || strcmp(type, "qos") == 0)) {
+        // Parameter update or read params: always return all params
+        len += snprintf(payload + len, payload_sz - (size_t)len,
+                        ",\"params\":{\"ka\":%d,\"ps\":%d,\"pm\":\"%s\",\"cs\":\"%s\",\"mp\":%d,\"mpi\":%d,"
+                        "\"CEM\":\"%dX%dX%d\",\"ncb\":%d,\"qos\":%d}",
+                        g_params.keep_alive_s,
+                        g_params.persistent_flag,
+                        (g_params.payload_mode == 0) ? "all" : "essential",
+                        (g_params.conn_strategy == 0) ? "always_on" : (g_params.conn_strategy == 1) ? "on_demand" : "once",
+                        g_params.max_power_w,
+                        g_params.meta_payload_interval_s,
+                        g_params.send_cooking_sessions ? 1 : 0,
+                        g_params.send_error_payloads ? 1 : 0,
+                        g_params.send_meta_payloads ? 1 : 0,
+                        g_params.num_cooking_blocks,
+                        g_params.mqtt_qos);
+    }
+    if (len <= 0 || (size_t)len + 2U > payload_sz) {
+        free(payload);
+        return false;
+    }
+    payload[len] = '}';
+    payload[len + 1] = '\0';
 
     char topic[32];
     snprintf(topic, sizeof(topic), "resp/%lu", (unsigned long)sid);
@@ -867,6 +865,115 @@ static long calculateUTCepoch(const struct tm *tm_utc) {
     return epoch;
 }
 
+/* 1.1.4: small replacement for sscanf, so the scanf library code is no longer linked
+ * (memory plan section 3, step 1). Supports only what the firmware uses:
+ *   white space in fmt  - skips any amount of white space in s (also none)
+ *   literal characters  - must match exactly; %% matches '%'
+ *   %[*][w]d            - decimal int, optional sign, skips leading white space
+ *   %[*][w]c            - w characters (default 1), no white-space skip, no '\0' added
+ *   %[*][w]s            - non-white-space run, skips leading white space
+ *   %[*][w][set] / [^set] - run of characters in (or not in) set, at least one
+ * Returns the number of stored conversions, or -1 when s ends before the first one (as sscanf). */
+static int strscan_ws(char c)
+{
+    return (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f') ? 1 : 0;
+}
+
+int strScan(const char *s, const char *fmt, ...)
+{
+    va_list ap;
+    int n = 0;
+    va_start(ap, fmt);
+    while (*fmt != '\0') {
+        if (strscan_ws(*fmt)) {
+            while (strscan_ws(*s)) { s++; }
+            fmt++;
+            continue;
+        }
+        if (*fmt != '%' || fmt[1] == '%') {
+            if (*fmt == '%') { fmt++; }
+            if (*s == '\0') { goto input_end; }
+            if (*s != *fmt) { break; }
+            s++;
+            fmt++;
+            continue;
+        }
+        fmt++;
+        {
+            int store = 1;
+            unsigned int w = 0U;
+            char conv;
+            if (*fmt == '*') { store = 0; fmt++; }
+            while (*fmt >= '0' && *fmt <= '9') { w = (w * 10U) + (unsigned int)(*fmt - '0'); fmt++; }
+            conv = *fmt;
+            if (conv == '\0') { break; }
+            fmt++;
+            if (conv == 'd' || conv == 's') {
+                while (strscan_ws(*s)) { s++; }
+            }
+            if (*s == '\0') { goto input_end; }
+            if (w == 0U) { w = (conv == 'c') ? 1U : 0xFFFFFFFFU; }
+
+            if (conv == 'd') {
+                unsigned long v = 0UL;
+                int neg = 0;
+                const char *digits;
+                if (*s == '-' || *s == '+') { neg = (*s == '-') ? 1 : 0; s++; w--; }
+                digits = s;
+                while (w > 0U && *s >= '0' && *s <= '9') { v = (v * 10UL) + (unsigned long)(*s - '0'); s++; w--; }
+                if (s == digits) { break; }
+                if (store) { *va_arg(ap, int *) = neg ? -(int)v : (int)v; n++; }
+            } else if (conv == 'c') {
+                char *dst = store ? va_arg(ap, char *) : NULL;
+                while (w > 0U) {
+                    if (*s == '\0') { goto input_end; }
+                    if (dst) { *dst++ = *s; }
+                    s++;
+                    w--;
+                }
+                if (store) { n++; }
+            } else if (conv == 's' || conv == '[') {
+                const char *set = NULL;
+                size_t set_len = 0U;
+                int negate = 0;
+                const char *start = s;
+                char *dst;
+                if (conv == '[') {
+                    if (*fmt == '^') { negate = 1; fmt++; }
+                    set = fmt;
+                    if (*fmt == ']') { fmt++; }          /* ']' first in the set is a member */
+                    while (*fmt != '\0' && *fmt != ']') { fmt++; }
+                    set_len = (size_t)(fmt - set);
+                    if (*fmt == ']') { fmt++; }
+                }
+                dst = store ? va_arg(ap, char *) : NULL;
+                while (w > 0U && *s != '\0') {
+                    int take;
+                    if (conv == 's') {
+                        take = strscan_ws(*s) ? 0 : 1;
+                    } else {
+                        take = ((memchr(set, *s, set_len) != NULL) ? 1 : 0) != negate;
+                    }
+                    if (!take) { break; }
+                    if (dst) { *dst++ = *s; }
+                    s++;
+                    w--;
+                }
+                if (s == start) { break; }
+                if (dst) { *dst = '\0'; n++; }
+            } else {
+                break;                                  /* conversion not supported */
+            }
+        }
+    }
+    va_end(ap);
+    return n;
+
+input_end:
+    va_end(ap);
+    return (n > 0) ? n : -1;
+}
+
 long convertToEpoch(const char *datetime) {
     if (!datetime) {
         return -1;
@@ -874,10 +981,10 @@ long convertToEpoch(const char *datetime) {
 
     int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
 
-    int parsed = sscanf(datetime, "%4d/%2d/%2d,%2d:%2d:%2d",
+    int parsed = strScan(datetime, "%4d/%2d/%2d,%2d:%2d:%2d",
                         &year, &month, &day, &hour, &minute, &second);
     if (parsed != 6) {
-        parsed = sscanf(datetime, "%2d/%2d/%2d,%2d:%2d:%2d",
+        parsed = strScan(datetime, "%2d/%2d/%2d,%2d:%2d:%2d",
                         &year, &month, &day, &hour, &minute, &second);
         if (parsed != 6) {
             return -1;
@@ -1000,7 +1107,7 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     char date_part[16] = {0};
     char time_part[16] = {0};
 
-    int matched = sscanf(clbsStart, "+CLBS: %d,%31[^,],%31[^,],%*[^,],%15[^,],%15s",
+    int matched = strScan(clbsStart, "+CLBS: %d,%31[^,],%31[^,],%*[^,],%15[^,],%15s",
                          &stat, lat, lon, date_part, time_part);
 
     trim_trailing_ws(date_part);

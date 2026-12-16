@@ -768,7 +768,7 @@ static bool network_parse_csq(const char *resp, uint32_t *rssi_out) {
 	}
 	int rssi = 99;
 	int ber = 99;
-	if (sscanf(p, "+CSQ: %d,%d", &rssi, &ber) != 2) {
+	if (strScan(p, "+CSQ: %d,%d", &rssi, &ber) != 2) {
 		return false;
 	}
 	if (rssi_out) {
@@ -787,8 +787,8 @@ static bool network_parse_reg_stat(const char *resp, int *stat_out) {
 	}
 	int n = 0;
 	int stat = -1;
-	if (sscanf(p, "+CREG: %d,%d", &n, &stat) != 2 &&
-	    sscanf(p, "+CGREG: %d,%d", &n, &stat) != 2) {
+	if (strScan(p, "+CREG: %d,%d", &n, &stat) != 2 &&
+	    strScan(p, "+CGREG: %d,%d", &n, &stat) != 2) {
 		return false;
 	}
 	if (stat_out) {
@@ -811,7 +811,7 @@ static bool network_parse_cgatt(const char *resp) {
 		return false;
 	}
 	int att = 0;
-	return ((sscanf(p, "+CGATT: %d", &att) == 1) && att == 1) ? true : false;
+	return ((strScan(p, "+CGATT: %d", &att) == 1) && att == 1) ? true : false;
 }
 
 static bool network_run_init_step(void) {
@@ -2759,7 +2759,7 @@ void fwDownload(char data[]) {
         }
         if (httpResp) {
             int method, status, length;
-            if (sscanf(httpResp, "+HTTPACTION: %d,%d,%d", &method, &status, &length) == 3) {
+            if (strScan(httpResp, "+HTTPACTION: %d,%d,%d", &method, &status, &length) == 3) {
                 httpStatus = status;
                 if (status == 200) {
                     DLOG(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
