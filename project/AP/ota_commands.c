@@ -760,46 +760,60 @@ static void sms_handle_text(char *t) {
     DLOG(DC_CMD, "sms %s queued, runs at stove OFF", cmd);
 }
 
+/* SMS-08: the A76XX factory default is AT+CPMS "SM","SM","SM" (AUTO_SAVE). An SMS that arrived before the first 1.1.4
+ * sweep (new unit, or field unit just updated from 1.1.3.x) sits on the SIM, so read memory "SM" first, then "ME".
+ * Storage (mem2/mem3) is "ME" in both passes, so every new SMS lands in modem memory. A SIM without SMS storage
+ * answers ERROR to the first CPMS: that pass is skipped. Both passes share the per-sweep budget (SMS_MAX_PER_SWEEP). */
+static const char *const sms_cpms[2] = {
+    "AT+CPMS=\"SM\",\"ME\",\"ME\"",
+    "AT+CPMS=\"ME\",\"ME\",\"ME\""
+};
+
 static void sms_sweep(void) {
-    u8 n;
+    u8 n = 0U;
+    u8 m;
     (void)GSMsendATCommand("AT+CMGF=0");                 /* PDU: no SMS text on the UART */
-    (void)GSMsendATCommand("AT+CPMS=\"ME\",\"ME\",\"ME\"");
     (void)GSMsendATCommand("AT+CNMI=2,0,0,0,0");         /* store, no URC */
-    for (n = 0U; n < SMS_MAX_PER_SWEEP; n++) {
-        char pdu[SMS_PDU_HEX_MAX + 1U];
-        char text[SMS_TEXT_MAX + 1U];
-        char del[20];
-        size_t nhex = 0U;
-        int idx;
-        const char *p;
-        GSMResponse r = GSMsendATCommand("AT+CMGL=4");   /* PDU mode: all messages */
-        GSMResponse d;
-
-        if (r.response == NULL || (p = strstr(r.response, "+CMGL:")) == NULL) {
-            break;
+    for (m = 0U; m < 2U; m++) {
+        if (!GSMsendATCommand(sms_cpms[m]).success && m == 0U) {
+            continue;                                    /* no SMS storage on the SIM; "ME" is read regardless */
         }
-        idx = atoi(p + 6);
-        p = strchr(p, '\n');
-        if (p != NULL) {
-            p++;
-            while (nhex < SMS_PDU_HEX_MAX && sms_hex_nibble(p[nhex]) >= 0) {
-                pdu[nhex] = p[nhex];
-                nhex++;
+        for (; n < SMS_MAX_PER_SWEEP; n++) {
+            char pdu[SMS_PDU_HEX_MAX + 1U];
+            char text[SMS_TEXT_MAX + 1U];
+            char del[20];
+            size_t nhex = 0U;
+            int idx;
+            const char *p;
+            GSMResponse r = GSMsendATCommand("AT+CMGL=4");   /* PDU mode: all messages */
+            GSMResponse d;
+
+            if (r.response == NULL || (p = strstr(r.response, "+CMGL:")) == NULL) {
+                break;
             }
-        }
-        pdu[nhex] = '\0';
-        /* Copied out first: the response buffer is reused by the next AT. */
-        snprintf(del, sizeof(del), "AT+CMGD=%d", idx);
-        d = GSMsendATCommand(del);
+            idx = atoi(p + 6);
+            p = strchr(p, '\n');
+            if (p != NULL) {
+                p++;
+                while (nhex < SMS_PDU_HEX_MAX && sms_hex_nibble(p[nhex]) >= 0) {
+                    pdu[nhex] = p[nhex];
+                    nhex++;
+                }
+            }
+            pdu[nhex] = '\0';
+            /* Copied out first: the response buffer is reused by the next AT. */
+            snprintf(del, sizeof(del), "AT+CMGD=%d", idx);
+            d = GSMsendATCommand(del);
 
-        if (sms_pdu_text(pdu, nhex, text, sizeof(text)) > 0U) {
-            sms_handle_text(text);
-        } else {
-            DLOG(DC_CMD, "sms %d: not a short text, deleted", idx);
-        }
-        if (!d.success) {
-            DLOGW(DC_CMD, "sms %d: delete failed, stop this sweep", idx);
-            break;
+            if (sms_pdu_text(pdu, nhex, text, sizeof(text)) > 0U) {
+                sms_handle_text(text);
+            } else {
+                DLOG(DC_CMD, "sms %d: not a short text, deleted", idx);
+            }
+            if (!d.success) {
+                DLOGW(DC_CMD, "sms %d: delete failed, stop this sweep", idx);
+                return;
+            }
         }
     }
 }
