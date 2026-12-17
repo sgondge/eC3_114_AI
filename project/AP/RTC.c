@@ -173,7 +173,7 @@ void checkShutoff(void){
 			
 					I2C_Tx_Data[0] = eCooker.numberOfPlates == DOUBLE_STOVE ? 1 : 1;
 					I2C_Tx_Data[1] = 0;
-					I2C1_Tx_Data[0] = 3;
+					I2C1_Tx_Data[0] = 1;	/* STP-02: R board (bus 1) uses plate id 1, as in its level command (FSM.c); 3 is the single-plate id on bus 0 */
 					I2C1_Tx_Data[1] = 0;		
 					
 					for(int i =0; i<4; i++){
