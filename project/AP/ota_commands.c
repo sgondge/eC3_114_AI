@@ -706,12 +706,14 @@ static size_t sms_pdu_text(const char *hex, size_t nhex, char *out, size_t out_s
     return n;
 }
 
-/* "ATEC <6-digit PIN> GR|FR", any case, any spacing. */
+/* "ATEC <6-digit PIN> GR|FR|QOS <0..2>", any case, any spacing. */
 static void sms_handle_text(char *t) {
     char *p = t;
-    char cmd[3];
+    char cmd[4];
     uint32_t pin = 0U;
-    u8 digits = 0U, i;
+    int arg = -1;
+    u8 digits = 0U, n = 0U, i;
+    bool qos;
 
     for (i = 0U; t[i] != '\0'; i++) t[i] = (char)toupper((unsigned char)t[i]);
     while (*p == ' ') p++;
@@ -720,10 +722,17 @@ static void sms_handle_text(char *t) {
     while (*p == ' ') p++;
     while (*p >= '0' && *p <= '9') { pin = pin * 10U + (uint32_t)(*p - '0'); p++; digits++; }
     while (*p == ' ') p++;
-    cmd[0] = p[0]; cmd[1] = (p[0] != '\0') ? p[1] : '\0'; cmd[2] = '\0';
-    if (p[0] != '\0') p += 2;
+    while (n < 3U && *p >= 'A' && *p <= 'Z') cmd[n++] = *p++;
+    cmd[n] = '\0';
     while (*p == ' ') p++;
-    if (digits != 6U || *p != '\0' || (strcmp(cmd, "GR") != 0 && strcmp(cmd, "FR") != 0)) {
+    if (*p >= '0' && *p <= '9') {
+        arg = *p++ - '0';
+        while (*p == ' ') p++;
+    }
+    /* 1.1.4: QOS takes one digit 0..2; GR and FR take none. */
+    qos = (bool)(strcmp(cmd, "QOS") == 0);
+    if (digits != 6U || *p != '\0' ||
+        (qos ? (arg < 0 || arg > 2) : (arg >= 0 || (strcmp(cmd, "GR") != 0 && strcmp(cmd, "FR") != 0)))) {
         DLOGW(DC_CMD, "sms: bad format, deleted");
         return;
     }
@@ -734,6 +743,13 @@ static void sms_handle_text(char *t) {
     if (pin != sms_pin()) {
         sms_bad_pin++;
         DLOGW(DC_CMD, "sms %s: wrong PIN (%u/%u)", cmd, (unsigned int)sms_bad_pin, (unsigned int)SMS_PIN_MAX_BAD);
+        return;
+    }
+    if (qos) {
+        /* Same effect as the MQTT "qos" command: applies to the next publish, stored in flash. */
+        g_params.mqtt_qos = arg;
+        (void)Emulated_EEPROM_Write_RuntimeParams();
+        DLOG(DC_CMD, "sms QOS %d applied", arg);
         return;
     }
     if (cmd[0] == 'G') {
