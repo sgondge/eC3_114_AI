@@ -917,15 +917,11 @@ int main() {
 	
 				// After CRC checks pass and you have raw fields in I2C_Rx_Data / I2C1_Rx_Data:
 				if(((leftPanSession.active && (CRC_RX_I2C_VAL == ( I2C_Rx_Data[11] << 8 | I2C_Rx_Data[12] ))) || (rightPanSession.active && (CRC_RX_I2C1_VAL == ( I2C1_Rx_Data[11] << 8 | I2C1_Rx_Data[12] ))))){
-				float ag_inst = 0.0f;
-				if ((I2C_Rx_Data[5] != 0) || (I2C1_Rx_Data[5] != 0)) {
-					if (eCooker.numberOfPlates == DOUBLE_STOVE) {
-						float ag0 = (( (I2C_Rx_Data[13]  << 8) | I2C_Rx_Data[5]  ) / 256.0f);
-						float ag1 = (( (I2C1_Rx_Data[13] << 8) | I2C1_Rx_Data[5] ) / 256.0f);
-						ag_inst = ag0 + ag1;
-					} else {
-						ag_inst = (( (I2C_Rx_Data[13] << 8) | I2C_Rx_Data[5] ) / 256.0f);
-					}
+				/* 1.1.4: current = byte 13 (amps) . byte 5 (1/256 A). Before, only byte 5 was tested, so a
+				 * whole-amp reading (fraction 0, e.g. 4.00 A) was taken as 0 A. */
+				float ag_inst = (( (I2C_Rx_Data[13] << 8) | I2C_Rx_Data[5] ) / 256.0f);
+				if (eCooker.numberOfPlates == DOUBLE_STOVE) {
+					ag_inst += (( (I2C1_Rx_Data[13] << 8) | I2C1_Rx_Data[5] ) / 256.0f);
 				}
 				uint16_t vg_raw0 = ((I2C_Rx_Data[3]  << 8) | I2C_Rx_Data[4]);
 				uint16_t vg_raw1 = ((I2C1_Rx_Data[3] << 8) | I2C1_Rx_Data[4]);
