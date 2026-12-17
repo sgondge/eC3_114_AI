@@ -33,6 +33,94 @@ def _accepted(cfg):
 
 
 @pytest.mark.kind("regression")
+@pytest.mark.covers("commit:16f8bf1fa1", 'src:project/AP/cli.c')
+def test_fix_16f8bf1fa1_not_reverted():
+    """2026-12-17 fix(cli): support %u in my_fprintf"""
+    cfg = testkit.config()
+    if '16f8bf1fa1c17f5594bb761de1e98166ebc75a8a' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['16f8bf1fa1c17f5594bb761de1e98166ebc75a8a'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 16f8bf1fa1"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:09c17dbb7e", 'src:project/AP/main.c')
+def test_fix_09c17dbb7e_not_reverted():
+    """2026-12-17 fix(power): read whole-amp currents correctly"""
+    cfg = testkit.config()
+    if '09c17dbb7eda1dcbec18d45ad9d6cb79c70cd1a1' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['09c17dbb7eda1dcbec18d45ad9d6cb79c70cd1a1'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 09c17dbb7e"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:30a3d509a6", 'src:project/AP/ota_commands.c')
+def test_fix_30a3d509a6_not_reverted():
+    """2026-12-17 fix(sms): read SMS stored on the SIM before modem memory"""
+    cfg = testkit.config()
+    if '30a3d509a658ff4e12ecf22caea0adccf7723b90' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['30a3d509a658ff4e12ecf22caea0adccf7723b90'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 30a3d509a6"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:91ddd77a74", 'src:project/AP/EEPROM.c', 'src:project/AP/Payload.c', 'src:project/AP/main.c', 'src:project/AP/ota_commands.c')
+def test_fix_91ddd77a74_not_reverted():
+    """2026-12-17 fix(ota): make pu all-or-nothing, strict integers and keepAlive 10..1200"""
+    cfg = testkit.config()
+    if '91ddd77a74694b4b7e58e384815b5298e2c55f65' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['91ddd77a74694b4b7e58e384815b5298e2c55f65'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 91ddd77a74"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:4c90bd6daf", 'src:project/AP/main.c', 'src:project/AP/ota_backup.c')
+def test_fix_4c90bd6daf_not_reverted():
+    """2026-12-17 fix(ota): delete the firmware file on the modem when it is no longer needed"""
+    cfg = testkit.config()
+    if '4c90bd6dafae9d5d013eba992692362fd1d1a4f7' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['4c90bd6dafae9d5d013eba992692362fd1d1a4f7'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 4c90bd6daf"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:16ab31894d", 'src:project/AP/Payload.c')
+def test_fix_16ab31894d_not_reverted():
+    """2026-12-17 fix(ki-03): double the cook resend back-off up to 320 min"""
+    cfg = testkit.config()
+    if '16ab31894d33dd1e3ea072bedad968338715017b' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['16ab31894d33dd1e3ea072bedad968338715017b'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 16ab31894d"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:0f1cf6f7f8", 'src:project/AP/Utils.c')
+def test_fix_0f1cf6f7f8_not_reverted():
+    """2026-12-17 fix(ki-01): drop CLBS to one try per stove-on where it never answers"""
+    cfg = testkit.config()
+    if '0f1cf6f7f8537dc0e4034ee6599f6c58221856f7' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['0f1cf6f7f8537dc0e4034ee6599f6c58221856f7'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 0f1cf6f7f8"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:2d50adf29f", 'src:project/AP/Payload.c')
+def test_fix_2d50adf29f_not_reverted():
+    """2026-12-17 fix(net): budget radio resets and back off refused MQTT connects"""
+    cfg = testkit.config()
+    if '2d50adf29f08caf95816de9b549db8310377f7ec' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['2d50adf29f08caf95816de9b549db8310377f7ec'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 2d50adf29f"
+
+
+@pytest.mark.kind("regression")
 @pytest.mark.covers("commit:a43be0f056", 'src:project/AP/ota_commands.c')
 def test_fix_a43be0f056_not_reverted():
     """2026-12-15 fix(ota): reject metaFreqHz above 1 Hz"""

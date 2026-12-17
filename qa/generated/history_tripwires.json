@@ -1,5 +1,199 @@
 [
  {
+  "sha": "16f8bf1fa1c17f5594bb761de1e98166ebc75a8a",
+  "subject": "fix(cli): support %u in my_fprintf",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/cli.c": [
+    "} else if (*format == 'd' || *format == 'u') {",
+    "unsigned int v = va_arg(args, unsigned int);",
+    "char num_buffer[12];",
+    "bool neg = (bool)(*format == 'd' && (int)v < 0);",
+    "num_buffer[11] = '\\0';",
+    "num_buffer[--i] = (char)('0' + (v % 10U));",
+    "} while (v != 0U);",
+    "num_buffer[--i] = '-';",
+    "my_fputs(&num_buffer[i], thisUsart);"
+   ]
+  }
+ },
+ {
+  "sha": "09c17dbb7eda1dcbec18d45ad9d6cb79c70cd1a1",
+  "subject": "fix(power): read whole-amp currents correctly",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/main.c": [
+    "float ag_inst = (( (I2C_Rx_Data[13] << 8) | I2C_Rx_Data[5] ) / 256.0f);",
+    "if (eCooker.numberOfPlates == DOUBLE_STOVE) {",
+    "ag_inst += (( (I2C1_Rx_Data[13] << 8) | I2C1_Rx_Data[5] ) / 256.0f);"
+   ]
+  }
+ },
+ {
+  "sha": "30a3d509a658ff4e12ecf22caea0adccf7723b90",
+  "subject": "fix(sms): read SMS stored on the SIM before modem memory",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/ota_commands.c": [
+    "static const char *const sms_cpms[2] = {",
+    "for (m = 0U; m < 2U; m++) {",
+    "if (!GSMsendATCommand(sms_cpms[m]).success && m == 0U) {",
+    "continue; /* no SMS storage on the SIM; \"ME\" is read regardless */",
+    "for (; n < SMS_MAX_PER_SWEEP; n++) {",
+    "char pdu[SMS_PDU_HEX_MAX + 1U];",
+    "char text[SMS_TEXT_MAX + 1U];",
+    "size_t nhex = 0U;",
+    "const char *p;",
+    "GSMResponse r = GSMsendATCommand(\"AT+CMGL=4\"); /* PDU mode: all messages */",
+    "GSMResponse d;",
+    "if (r.response == NULL || (p = strstr(r.response, \"+CMGL:\")) == NULL) {",
+    "idx = atoi(p + 6);",
+    "p = strchr(p, '\\n');",
+    "if (p != NULL) {",
+    "while (nhex < SMS_PDU_HEX_MAX && sms_hex_nibble(p[nhex]) >= 0) {",
+    "pdu[nhex] = p[nhex];",
+    "pdu[nhex] = '\\0';",
+    "snprintf(del, sizeof(del), \"AT+CMGD=%d\", idx);",
+    "d = GSMsendATCommand(del);",
+    "if (sms_pdu_text(pdu, nhex, text, sizeof(text)) > 0U) {",
+    "sms_handle_text(text);",
+    "DLOG(DC_CMD, \"sms %d: not a short text, deleted\", idx);",
+    "if (!d.success) {",
+    "DLOGW(DC_CMD, \"sms %d: delete failed, stop this sweep\", idx);"
+   ]
+  }
+ },
+ {
+  "sha": "91ddd77a74694b4b7e58e384815b5298e2c55f65",
+  "subject": "fix(ota): make pu all-or-nothing, strict integers and keepAlive 10..1200",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/EEPROM.c": [
+    "if (g_params.keep_alive_s > 1200) {",
+    "g_params.keep_alive_s = 1200;"
+   ],
+   "project/AP/Payload.c": [
+    "if ((keep_alive_changed || persistent_flag_changed) && currentConnState == CONNECTED && !cookPublishBusy()) {",
+    "DLOG(DC_MQTT, \"ka/ps changed: reconnect to apply\");",
+    "mqttFullTeardown();"
+   ],
+   "project/AP/main.c": [
+    "if (g_params.conn_strategy == CONN_ALWAYS_ON)"
+   ],
+   "project/AP/ota_commands.c": [
+    "if (cJSON_IsNumber(node)) {",
+    "double d = node->valuedouble;",
+    "if (!(d >= -2147483647.0 && d <= 2147483647.0) || d != (double)(int)d) return false;",
+    "if (cJSON_IsString(node) && node->valuestring) {",
+    "long v = strtol(node->valuestring, &end, 10);",
+    "if (end == node->valuestring || *end != '\\0') return false;",
+    "if (v < 10 || v > 1200) { snprintf(err, err_sz, \"keepAlive must be 10..1200\"); return false; }",
+    "((PUContext*)ctx)->changes++;",
+    "if (g_params.keep_alive_s != v) {",
+    "g_params.keep_alive_s = v;",
+    "keep_alive_changed = true; /* applied on the live connection, Payload.c */",
+    "const RuntimeParams before = g_params;",
+    "const bool ka_before = keep_alive_changed;",
+    "const bool pf_before = persistent_flag_changed;",
+    "if (ok && applied && Emulated_EEPROM_Write_RuntimeParams() != SUCCESS) {",
+    "snprintf(err, err_sz, \"params not stored\");",
+    "g_params = before;",
+    "keep_alive_changed = ka_before;",
+    "persistent_flag_changed = pf_before;"
+   ]
+  }
+ },
+ {
+  "sha": "4c90bd6dafae9d5d013eba992692362fd1d1a4f7",
+  "subject": "fix(ota): delete the firmware file on the modem when it is no longer needed",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/main.c": [
+    "if (filenamePtr != NULL) {",
+    "UART0_ClearRxBuffer();",
+    "sendToGSM(\"AT+FSDEL=eCook3_OTA_TEST1.hex\");",
+    "BFTM0_Delay_ms(500);"
+   ],
+   "project/AP/ota_backup.c": [
+    "#define OTA_HEX \"eCook3_OTA_TEST1.hex\" /* the \"fw\" download (Payload.c fwDownload) */",
+    "if (!fwUpdate.success && update_bftm0 == 0u && file_bftm0 == 0u) {",
+    "uint32_t h = bk_size(OTA_HEX);",
+    "if (h != 0u && h != BK_NOANS) {",
+    "bk_del(OTA_HEX);",
+    "DLOG(DC_OTA, \"boot: old fw file deleted (%lu bytes)\", (unsigned long)h);"
+   ]
+  }
+ },
+ {
+  "sha": "16ab31894d33dd1e3ea072bedad968338715017b",
+  "subject": "fix(ki-03): double the cook resend back-off up to 320 min",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/Payload.c": [
+    "#define COOK_STOPS_DOUBLING_MAX 5U",
+    "static uint8_t cook_stops = 0;",
+    "static unsigned long cook_upload_backoff_s = COOK_UPLOAD_BACKOFF_S;",
+    "(device_time - cook_upload_stop_devt) >= cook_upload_backoff_s) {",
+    "cook_upload_backoff_s = COOK_UPLOAD_BACKOFF_S << cook_stops;",
+    "if (cook_stops < COOK_STOPS_DOUBLING_MAX) {",
+    "DLOGW(DC_COOK, \"upload stopped, next try in %lu s, %d stored\", cook_upload_backoff_s,",
+    "cook_stops = 0U;"
+   ]
+  }
+ },
+ {
+  "sha": "0f1cf6f7f8537dc0e4034ee6599f6c58221856f7",
+  "subject": "fix(ki-01): drop CLBS to one try per stove-on where it never answers",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/Utils.c": [
+    "#define CLBS_FAIL_STREAK_LOW 3U",
+    "static uint8_t g_clbs_fail_streak = 0;",
+    "static bool g_clbs_answered = false;",
+    "if (g_clbs_modem_attempt_count != 0U && !g_clbs_answered && g_clbs_fail_streak < 255U) {",
+    "g_clbs_fail_streak++;",
+    "g_clbs_answered = false;",
+    "if (g_clbs_modem_attempt_count >= ((g_clbs_fail_streak >= CLBS_FAIL_STREAK_LOW) ? 1U : CLBS_MAX_MODEM_ATTEMPTS)) {",
+    "g_clbs_answered = true;",
+    "g_clbs_fail_streak = 0;"
+   ]
+  }
+ },
+ {
+  "sha": "2d50adf29f08caf95816de9b549db8310377f7ec",
+  "subject": "fix(net): budget radio resets and back off refused MQTT connects",
+  "date": "2026-12-17",
+  "files": {
+   "project/AP/Payload.c": [
+    "#define NETWORK_RADIO_RESET_PERIOD_S 600U",
+    "#define MQTT_CONNECT_TIMEOUT_S 90U",
+    "static uint32_t network_radio_reset_devt = 0;",
+    "static bool network_radio_reset_allowed(void) {",
+    "return (bool)(network_radio_reset_count < NETWORK_RADIO_RESET_MAX ||",
+    "(device_time - network_radio_reset_devt) >= NETWORK_RADIO_RESET_PERIOD_S);",
+    "if (network_radio_reset_count < 255U) {",
+    "network_radio_reset_count++;",
+    "network_radio_reset_devt = device_time;",
+    "static uint32_t connBackoffS(void) {",
+    "uint32_t n = (connRetryCount != 0U) ? (connRetryCount - 1U) : 0U;",
+    "return 30UL << ((n < 3U) ? n : 3U);",
+    "static void network_ready_next(void) {",
+    "network_radio_reset_count = 0;",
+    "networkInitRestart();",
+    "if (!mqttConnectAllowed() || connRetryCount != 0U) {",
+    "enterConnState(NETWORK_READY);",
+    "if (connRetryCount != 0U) {",
+    "connDelay(connBackoffS());",
+    "enterConnState(CONNECTING);",
+    "static void mqttConnectFailed(void) {",
+    "connRetryCount++;",
+    "mqtt_service_started = false;",
+    "DLOGW(DC_MQTT, \"connect failed %u, retry in %u s\", (unsigned int)connRetryCount, (unsigned int)connBackoffS());",
+    "if (currentConnState == CONNECTING && (connRetryCount & 3U) == 0U) {"
+   ]
+  }
+ },
+ {
   "sha": "a43be0f05608eb1d94f3b7c57ffd2124224fa639",
   "subject": "fix(ota): reject metaFreqHz above 1 Hz",
   "date": "2026-12-15",
