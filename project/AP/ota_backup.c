@@ -24,9 +24,11 @@
 #include "buzzer.h"
 #include "RTC.h"
 #include "ota_backup.h"
+#include "dbg_log.h"
 
 #define BK_BIN        "eC3_bk.bin"
 #define BK_DONE       "eC3_bk.done"
+#define OTA_HEX       "eCook3_OTA_TEST1.hex"   /* the "fw" download (Payload.c fwDownload) */
 #define BK_CHUNK      200u      /* characters per AT+CFTRANTX read: 5 records */
 #define BK_TX_GAP_MS  20u       /* pause after every 6 records (240 characters) while writing [B: tune on the bench] */
 #define BK_NOANS      0xFFFFFFFFu
@@ -480,6 +482,16 @@ void otaBackupService(void) {
         }
         g_done_pending = (bool)(d != 0u);
         g_bk_st = (b != 0u) ? BK_ST_RESTORE : BK_ST_IDLE;
+        /* 1.1.4: the application is running, so a firmware image left on the modem is no longer needed:
+         * after a good update, and after the bootloader gave up before erasing (old image kept). Not while
+         * a new "fw" download is waiting for its reboot. The bootloader never deletes the file. */
+        if (!fwUpdate.success && update_bftm0 == 0u && file_bftm0 == 0u) {
+            uint32_t h = bk_size(OTA_HEX);
+            if (h != 0u && h != BK_NOANS) {
+                bk_del(OTA_HEX);
+                DLOG(DC_OTA, "boot: old fw file deleted (%lu bytes)", (unsigned long)h);
+            }
+        }
     } else if (g_bk_st == BK_ST_RESTORE) {
         if (currentState == STATE_ONOFF) {
             g_done_pending = bk_restore();

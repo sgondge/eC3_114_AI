@@ -207,6 +207,12 @@ void fileSwitch(void) {
 							update_bftm0 = 0;
 							file_bftm0 = 0;
 							handleSyncLED(LED_OFF, 'b');
+							if (filenamePtr != NULL) {
+								/* 1.1.4: the update is dropped, so the file on the modem goes too ("fw" downloads it again) */
+								UART0_ClearRxBuffer();
+								sendToGSM("AT+FSDEL=eCook3_OTA_TEST1.hex");
+								BFTM0_Delay_ms(500);
+							}
 							if (fileOk) {
 								otaBackupFailUi();          /* "Er-b" blinking 5 s, three beeps */
 							} else {
