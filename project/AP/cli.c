@@ -684,25 +684,25 @@ void my_fprintf(HT_USART_TypeDef *thisUsart, const char *format, ...) {
                 int c = va_arg(args, int);
                     my_putchar(thisUsart, c);
 								
-            }	else if (*format == 'd') {
-                int d = va_arg(args, int);
-                int temp = d;
-                int num_digits = 0;
-                if (temp == 0) {
-                    num_digits = 1; // Special case for 0
-                } else {
-                    while (temp != 0) {
-                        num_digits++;
-                        temp /= 10;
-                    }
+            }	else if (*format == 'd' || *format == 'u') {
+                /* 1.1.4: %u added (meta -s printed nothing: the serial is printed with %u) and
+                 * negative %d printed correctly. */
+                unsigned int v = va_arg(args, unsigned int);
+                char num_buffer[12];
+                int i = 11;
+                bool neg = (bool)(*format == 'd' && (int)v < 0);
+                num_buffer[11] = '\0';
+                if (neg) {
+                    v = 0U - v;
                 }
-                char num_buffer[MAX_ARG_LENGTH];
-                for (int i = num_digits - 1; i >= 0; i--) {
-                    num_buffer[i] = '0' + (d % 10);
-                    d /= 10;
+                do {
+                    num_buffer[--i] = (char)('0' + (v % 10U));
+                    v /= 10U;
+                } while (v != 0U);
+                if (neg) {
+                    num_buffer[--i] = '-';
                 }
-                num_buffer[num_digits] = '\0';
-                my_fputs(num_buffer, thisUsart);
+                my_fputs(&num_buffer[i], thisUsart);
             } else if (*format == 'x') {
                 int num_digits = 8;
                 int d = va_arg(args, int);
