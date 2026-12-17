@@ -1891,8 +1891,11 @@ void sendPayload(void){
 	switch(g_params.conn_strategy){
 		case CONN_ALWAYS_ON:
 		case CONN_ON_DEMAND:
+				/* 1.1.4 (ESS-01/02, decision 2026-12-17): numCookBlock is the chunk size of "all" mode. One CookAgg
+				 * covers every stored block, so essential mode sends as soon as one is stored, like "once" does. */
 				if (g_params.send_cooking_sessions &&
-					 Emulated_EEPROM_Read_Cooking_Session_Num() >= g_params.num_cooking_blocks &&
+					 Emulated_EEPROM_Read_Cooking_Session_Num() >=
+						((g_params.payload_mode == PAYLOAD_ESSENTIAL) ? 1 : g_params.num_cooking_blocks) &&
 					 /* 1.1.4: any payload mode uploads only while the stove is on (Idle / Cooking / Error) */
 					 cookUploadStateOk() && !cook_upload_stopped &&
 						!payloadSent && !mqttPubWaiting() && currentConnState == CONNECTED) {
