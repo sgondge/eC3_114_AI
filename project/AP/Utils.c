@@ -283,8 +283,46 @@ void shutoff_func(void){
 //}
 
 
+/* 1.1.4 (PU-03, PU-04): the last command response is kept until the broker has it. A response that could not
+ * be written (MQTT down, e.g. the reconnect a keepAlive change starts, or another publish in flight) or whose
+ * +CMQTTPUB reported an error is sent again by respRetryService(), RESP_TRIES sends in all. One slot: a newer
+ * command's response replaces an older one still waiting. "fw" has its own resend (fwStatusService). */
+#define RESP_TRIES 3U
+static char resp_ty[6];
+static int resp_cid;
+static bool resp_ok;
+static uint8_t resp_left;      /* sends still allowed, 0 = nothing kept */
+static bool resp_sent;         /* written, waiting for its +CMQTTPUB */
+
+void respPubResult(bool ok)
+{
+    if (resp_sent) {
+        resp_sent = false;
+        if (ok) {
+            resp_left = 0U;
+        }
+    }
+}
+
+void respRetryService(void)
+{
+    if (resp_left == 0U || resp_sent || currentConnState != CONNECTED || cookPublishBusy() || mqttPubWaiting()) {
+        return;
+    }
+    DLOGW(DC_CMD, "resp cid=%d sent again", resp_cid);
+    (void)mqtt_send_action_response(resp_ty, resp_cid, resp_ok, 1);
+}
+
 bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
 {
+    if (type != NULL && strcmp(type, "fw") != 0 && (resp_left == 0U || cid != resp_cid)) {
+        snprintf(resp_ty, sizeof(resp_ty), "%s", type);
+        resp_cid = cid;
+        resp_ok = ok;
+        resp_left = RESP_TRIES;
+        resp_sent = false;
+    }
+
     /* 1.1.4: the reply is written with snprintf instead of cJSON_PrintUnformatted. Same keys, same order,
      * same number format (every value is an integer). This drops cJSON's print code, whose print_number()
      * kept the scanf library linked, and cuts the heap used per reply from ~1 KB of cJSON nodes to one buffer.
@@ -321,6 +359,7 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
     }
     if (len <= 0 || (size_t)len + 2U > payload_sz) {
         free(payload);
+        resp_left = 0U;              /* cannot be built: do not retry it */
         return false;
     }
     payload[len] = '}';
@@ -373,6 +412,10 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
         seq_before = gsm_mqtt_pub_seq;
         (void)sendToGSMAndPrintResponse(HT_USART1, cmd, "OK");
         mqttAuxPubBegin(AUX_PUB_OTHER, seq_before);
+    }
+    if (resp_left != 0U && cid == resp_cid) {
+        resp_left--;
+        resp_sent = ok_all;
     }
 
     free(payload);

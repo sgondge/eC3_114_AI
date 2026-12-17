@@ -485,6 +485,7 @@ int main() {
 				remoteResetService();   /* 1.1.4: queued "gr" / "fr", runs at stove OFF */
 				gsmWatchdog();          /* 1.1.4: power-cycle a modem that stopped answering */
 				fwStatusService();      /* 1.1.4: late "fw" status (failed update, or "updated" after the reboot) */
+				respRetryService();     /* 1.1.4: command response not written or not acked, sent again */
 				smsCommandService();    /* 1.1.4: SMS "ATEC <PIN> GR|FR", while on and network up */
 				GPTM0_ProcessEvents();
 

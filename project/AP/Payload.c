@@ -2466,6 +2466,9 @@ static void auxPubCheck(void) {
         return;
     }
     aux_pub_kind = AUX_PUB_NONE;
+    if (kind == AUX_PUB_OTHER) {
+        respPubResult(ok);
+    }
     if (ok) {
         DLOG(DC_MQTT, "puback %s ok %u ms", auxKindName(kind), (unsigned int)(bftm0_ct - pub_t0_ms));
     } else {
