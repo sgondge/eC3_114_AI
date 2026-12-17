@@ -1015,6 +1015,17 @@ static void mqttConnectFailed(void) {
 	connDelay(connBackoffS());
 }
 
+/* 1.1.4: after a GSM power cycle (remote "gr" or the modem watchdog): bring the network up from the start. */
+void gsmRestartBringUp(void) {
+	mqtt_service_started = false;
+	isSubscribedTopic = false;
+	resetCGSNRetryCountOnGSMReset();
+	resetEpochRetryStateOnGSMReset();
+	networkInitRestart();
+	enterConnState(DISCONNECTED);
+	connDelay(5);
+}
+
 void networkInitCheck(void) {
 	/* Cellular bring-up is independent of stove state (ONOFF/IDLE/COOKING).
 	 * Only factory holds the modem; MQTT remains gated by mqttConnectAllowed(). */

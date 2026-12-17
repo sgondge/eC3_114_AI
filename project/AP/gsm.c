@@ -29,6 +29,7 @@ static void gsm_wait_ms_yielding(uint32_t ms)
 #define GSM_STR(s) #s
 
 bool GSMisPoweredUp = false;
+extern bool updateAnimationActive;
 
 void gsmApplyA7682eUpstreamTcpMssClamp(void)
 {
@@ -46,7 +47,9 @@ void GSMpoweron (u16 pulseLength) {
 		while (1)  { 
 			if ((bftm0_ct - sysTickNow) > pulseLength) break;
 			GPTM0_ProcessEvents();
-			if (currentState != STATE_FACTORY) {
+			/* 1.1.4: animate only for the stove-off reboot paths that ask for it ("gr", update), never
+			 * over the cooking display (modem watchdog while cooking). */
+			if (updateAnimationActive) {
 				runLoadingAnimationNonBlocking();
 			}
 		}		

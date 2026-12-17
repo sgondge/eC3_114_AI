@@ -102,6 +102,8 @@ bool gsmWaitForAtHandshake(void);
 char* geticcid(void);
 char* getimei(void);
 void resetCGSNRetryCountOnGSMReset(void);
+/** 1.1.4: AT commands in a row with no byte back from the modem. */
+extern uint8_t gsm_at_silent;
 
 typedef enum {
     GSM_FPLMN_ALREADY_EMPTY,

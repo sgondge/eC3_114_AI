@@ -26,6 +26,8 @@ volatile bool gBATV_SingleEOC;
 static char gsm_response_buffer[GSM_BUFFER_SIZE];
 static uint8_t cgsn_retry_count = 0;
 static uint32_t gsm_at_uart_ok_bftm;
+/* 1.1.4: AT commands in a row that got no byte back at all (modem watchdog, main.c). */
+uint8_t gsm_at_silent = 0U;
 
 char g_clbs_time[24] = {0};
 bool g_clbs_time_valid = false;
@@ -499,6 +501,11 @@ static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeou
     }
     if (!resp.success) {
         gsm_at_uart_ok_bftm = 0;
+    }
+    if (index != 0) {
+        gsm_at_silent = 0U;
+    } else if (gsm_at_silent < 255U) {
+        gsm_at_silent++;
     }
     if (gsm_dbg_hook) {
         if (resp.response[0] != '\0') {

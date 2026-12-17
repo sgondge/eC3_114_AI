@@ -265,6 +265,42 @@ void update(void){
 	}
 }
 
+/* 1.1.4: modem watchdog. The modem's STATUS pin low for 20 s, or 6 AT commands in a row without a
+ * single byte back, while the firmware expects it up: power-cycle it with PWRKEY and bring the network
+ * up again. Before, a modem that stopped answering stayed dead until a mains loss. Not in factory and
+ * not during an update (the modem is reset on purpose); at most once per 10 min. Cooking goes on: the
+ * power cycle yields to the key/FSM handler like the other blocking modem waits. */
+#define GSM_WD_DOWN_S       20U
+#define GSM_WD_SILENT_AT    6U
+#define GSM_WD_GAP_S        600U
+static void gsmWatchdog(void) {
+	static uint32_t down_since = 0U;
+	static uint32_t last_cycle = 0U;
+	bool dead;
+
+	if (currentState == STATE_FACTORY || updateAvailable || updateAnimationActive || reset) {
+		down_since = 0U;
+		return;
+	}
+	if (isGSMpoweredUp()) {
+		down_since = 0U;
+		dead = (bool)(gsm_at_silent >= GSM_WD_SILENT_AT);
+	} else {
+		if (down_since == 0U) {
+			down_since = device_time | 1U;
+		}
+		dead = (bool)((device_time - down_since) >= GSM_WD_DOWN_S);
+	}
+	if (!dead || (last_cycle != 0U && (device_time - last_cycle) < GSM_WD_GAP_S)) {
+		return;
+	}
+	last_cycle = device_time | 1U;
+	down_since = 0U;
+	DLOGW(DC_GSM, "modem not answering (STATUS %d, silent AT %u): power cycle", (int)isGSMpoweredUp(), (unsigned int)gsm_at_silent);
+	(void)GSMreboot();
+	gsmRestartBringUp();
+}
+
 int last_cid = -1;
 
 void process_uart_json_messages(void) {
@@ -439,6 +475,7 @@ int main() {
 					otaBackupService();     /* 1.1.4: restore a pre-update backup once per boot, delete it when uploaded */
 				}
 				remoteResetService();   /* 1.1.4: queued "gr" / "fr", runs at stove OFF */
+				gsmWatchdog();          /* 1.1.4: power-cycle a modem that stopped answering */
 				smsCommandService();    /* 1.1.4: SMS "ATEC <PIN> GR|FR", while on and network up */
 				GPTM0_ProcessEvents();
 

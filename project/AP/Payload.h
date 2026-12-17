@@ -106,6 +106,8 @@ void enterConnState(ConnState state);
 void handleConnect(ConnEvent event);
 void networkInitCheck(void);
 void networkInitRestart(void);
+/** 1.1.4: after a GSM power cycle (remote "gr" or modem watchdog): network bring-up from the start. */
+void gsmRestartBringUp(void);
 /** Allow another EF_FPLMN CRSM write after leaving STATE_ONOFF (does not disarm FPLMN step). */
 void networkAllowFplmnAfterStoveOn(void);
 void mqttcheckStart(void);

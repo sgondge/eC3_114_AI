@@ -488,13 +488,7 @@ void remoteResetService(void) {
         clearSevenSegDisplay();
 
         /* Same clean state as after a power loss: bring the network up again from the start. */
-        mqtt_service_started = false;
-        isSubscribedTopic = false;
-        resetCGSNRetryCountOnGSMReset();
-        resetEpochRetryStateOnGSMReset();
-        networkInitRestart();
-        enterConnState(DISCONNECTED);
-        connDelay(5);
+        gsmRestartBringUp();
         if (ok) {
             DLOG(DC_GSM, "gr: done, AT OK, network init in 5 s");
         } else {
