@@ -34,6 +34,11 @@
 #define PLATE_NUMBER_ADDRESS      (META_INFO_START_ADDRESS)
 
 #define RUNTIME_PARAMS_ADDRESS    0x00002C20
+/* 1.1.4: "fw" reboot marker. Last word of the application area: linker.lin keeps the image 4 bytes short of
+ * it, and the bootloader erases it with the application. Written just before the reboot into the bootloader;
+ * still set at the next boot = the bootloader never erased the application, the update was not applied. */
+#define FW_PENDING_ADDRESS        0x00018BFC
+#define FW_PENDING_MAGIC          0x50465745u    /* "EWFP" */
 #define RUNTIME_PARAMS_SIZE       ((uint32_t)sizeof(RuntimeParams))
 
 #if (RUNTIME_PARAMS_ADDRESS < (SECRET_KEY_ADDRESS + 16))

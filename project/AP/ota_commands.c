@@ -88,7 +88,7 @@ static bool apply_options(const OptionSpec* specs, size_t n_specs,
 }
 													
 // ---------- 1.1.4: firmware update status ----------
-static const char *const fwst_name[] = { "", "queued", "no_url", "dl_fail", "file_bad", "bk_fail", "updated" };
+static const char *const fwst_name[] = { "", "queued", "no_url", "dl_fail", "file_bad", "bk_fail", "updated", "iap_fail" };
 static uint8_t g_fw_st = FWST_NONE;
 static int g_fw_cid = 0;
 static bool g_fw_st_pending = false;
@@ -103,23 +103,33 @@ void fwStatusSet(uint8_t st) {
     g_fw_st_pending = true;
 }
 
-/* Last step before the bootloader: the RAM is lost, so the cid goes to flash for the new image. */
+/* Last step before the bootloader: the RAM is lost, so the cid goes to flash for the new image.
+ * The marker in the application area tells the next boot whether the bootloader erased it (see EEPROM.h). */
 void fwStatusBeforeReboot(void) {
     g_params.fw_cid = (uint32_t)g_fw_cid + 1U;
     (void)Emulated_EEPROM_Write_RuntimeParams();
+    if (rw(FW_PENDING_ADDRESS) == 0xFFFFFFFFu) {         /* left set by an earlier failed update: keep it */
+        (void)FLASH_ProgramWordData(FW_PENDING_ADDRESS, FW_PENDING_MAGIC);
+    }
 }
 
 void fwStatusService(void) {
     if (g_fw_st == FWST_NONE && g_params.fw_cid != 0U) {
-        g_fw_cid = (int)(g_params.fw_cid - 1U);       /* first boot of the new image */
-        fwStatusSet(FWST_UPDATED);
+        g_fw_cid = (int)(g_params.fw_cid - 1U);       /* first boot after the reboot into the bootloader */
+        if (rw(FW_PENDING_ADDRESS) == FW_PENDING_MAGIC) {
+            /* application area never erased: the bootloader gave up (or the reboot did not reach it), old image */
+            DLOGE(DC_OTA, "fw cid %d: bootloader did not apply the update, old image running", g_fw_cid);
+            fwStatusSet(FWST_IAP_FAIL);
+        } else {
+            fwStatusSet(FWST_UPDATED);
+        }
     }
     if (!g_fw_st_pending || currentConnState != CONNECTED || cookPublishBusy()) {
         return;
     }
     if (mqtt_send_action_response("fw", g_fw_cid, (bool)(g_fw_st == FWST_QUEUED || g_fw_st == FWST_UPDATED), 1)) {
         g_fw_st_pending = false;
-        if (g_fw_st == FWST_UPDATED) {
+        if (g_fw_st == FWST_UPDATED || g_fw_st == FWST_IAP_FAIL) {
             g_params.fw_cid = 0U;
             (void)Emulated_EEPROM_Write_RuntimeParams();
         }

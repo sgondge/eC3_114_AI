@@ -316,7 +316,7 @@ static const test_t tests[] = {
     {"BK-07", bk_power_cut_restore}, {"BK-08", bk_write_fails}, {"BK-09", bk_read_fails}, {"BK-10", bk_keys},
     {"WR-01", wr_01}, {"WR-02", wr_02}, {"WR-03", wr_03}, {"WR-05", wr_05}, {"WR-06", wr_06}, {"WR-07", wr_07},
     {"WR-10", wr_10}, {"WR-11", wr_11}, {"WR-12", wr_12}, {"WR-13", wr_13},
-    {"FWST-01", fwst_updated}, {"FWST-02", fwst_dl_fail}, {"FWST-03", fwst_bk_fail}, {"SMS-10", sms_qos},
+    {"FWST-01", fwst_updated}, {"FWST-02", fwst_dl_fail}, {"FWST-03", fwst_bk_fail}, {"FWST-04", fwst_iap_fail}, {"SMS-10", sms_qos},
     {"KI-01", ki_01_clbs_storm}, {"KI-02", ki_02_mss_clamp}, {"KI-03", ki_03_retransmission}, {"KI-05", ki_05_reconnects}, {"KI-06", ki_06_clbs_double},
 #endif
 };

@@ -34,7 +34,7 @@ void smsCommandService(void);
 /* 1.1.4: firmware update status in the "fw" response: {"cid":..,"ok":..,"sid":..,"st":"<status>","FW":"<running>"}.
  * At the command: "queued" (ok) or "no_url". Later, with the same cid, once connected: "dl_fail", "file_bad",
  * "bk_fail" (ok false) or, after the reboot into the new image, "updated" (ok true, FW = new version). */
-enum { FWST_NONE = 0, FWST_QUEUED, FWST_NO_URL, FWST_DL_FAIL, FWST_FILE_BAD, FWST_BK_FAIL, FWST_UPDATED };
+enum { FWST_NONE = 0, FWST_QUEUED, FWST_NO_URL, FWST_DL_FAIL, FWST_FILE_BAD, FWST_BK_FAIL, FWST_UPDATED, FWST_IAP_FAIL };
 const char *fwStatusName(void);
 void fwStatusSet(uint8_t st);
 void fwStatusBeforeReboot(void);

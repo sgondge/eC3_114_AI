@@ -32,6 +32,29 @@ static void fwst_updated(void) {
     CHECKF(n == 1 && n2 == 1, "reported once (cid cleared after it was sent, not repeated after an MCU reset)", DETAIL("%d, then %d", n, n2));
 }
 
+static void fwst_iap_fail(void) {
+    begin("FWST-04", "fw: bootloader gives up without erasing, old image boots: \"iap_fail\" with the cid, not \"updated\", once");
+    bk_request_update(0, 504, 1);
+    S->iap_no_erase = 1;
+    bk_until_reboot(180000);
+    CHECKF(S->iap_entries == 1, "reboot into the bootloader", DETAIL("bootloader entries %d", S->iap_entries));
+    sim_run_ms(20000);
+    on_and_connect(); sim_run_ms(30000);
+    CHECKF(fwst_seen(504, "iap_fail", 0) && !fwst_seen(504, "updated", 1), "after the reboot: ok false, st iap_fail, same cid", fwst_last(504));
+    sim_post(fw_press_onoff, 0); sim_run_ms(30000); sim_power_cycle(); sim_run_ms(2000); on_and_connect(); sim_run_ms(30000);
+    int n = 0; for (uint32_t i = 0; i < S->npub; i++) if (strstr(S->pubs[i].payload, "\"st\":\"iap_fail\"")) n++;
+    CHECKF(n == 1, "reported once (cid cleared after it was sent)", DETAIL("%d", n));
+    CHECKF(sim_flash_word(0x18BFCu) == 0x50465745u, "marker word still set: application area was never erased", DETAIL("0x%08X", sim_flash_word(0x18BFCu)));
+    S->iap_no_erase = 0;
+    bk_request_update(0, 505, 1);
+    bk_until_reboot(180000);
+    sim_run_ms(20000);
+    on_and_connect(); sim_run_ms(30000);
+    CHECKF(fwst_seen(505, "updated", 1), "next update that the bootloader applies: \"updated\" (stale marker erased by the bootloader)", fwst_last(505));
+    CHECKF(sim_flash_word(0x18BFCu) == 0xFFFFFFFFu && S->hardfaults == 0, "marker word erased again after the applied update, no fault",
+           DETAIL("0x%08X, %d", sim_flash_word(0x18BFCu), S->hardfaults));
+}
+
 static void fwst_dl_fail(void) {
     begin("FWST-02", "fw: download fails (HTTP 404): \"dl_fail\" with the cid at the next connection, no reboot");
     new_device(); S->m_http_status = 404;

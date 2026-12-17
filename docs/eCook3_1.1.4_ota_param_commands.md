@@ -184,9 +184,11 @@ Mixed value types (all accepted):
 | `file_bad` | false | Downloaded file missing or incomplete. Sent at the next connection |
 | `bk_fail` | false | Backup of the stored blocks to the modem not verified, update dropped (`Er-b`). Sent at the next connection |
 | `updated` | true | First connection after the reboot into the new image; `FW` is the new version |
+| `iap_fail` | false | First connection after the reboot: the bootloader did not apply the image (it gave up before erasing the application) and the old one is running; `FW` is the old version |
 
 - The update runs at stove OFF, when MQTT is not allowed, so every later status waits for the next stove ON and connection. If it cannot be sent then (another publish in flight), it is tried again in the main loop.
 - `updated` survives the reboot through one word in the runtime parameters (`fw_cid` = cid + 1, written just before the reboot into the bootloader and cleared once `updated` is written). It is sent once; an MCU reset afterwards does not repeat it.
+- `updated` or `iap_fail`: just before the reboot a marker word is written at 0x18BFC, the last word of the application area (reserved in `linker.lin`). The bootloader erases it with the application, so a marker still set at the next boot means the update was not applied. Same once-only rule as `updated`.
 - If the device is reset before stove ON, a pending `dl_fail` / `file_bad` / `bk_fail` (RAM only) is lost; `updated` is not.
 
 ### `qos` — set MQTT QoS directly
