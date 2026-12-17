@@ -39,6 +39,10 @@
 #define NETWORK_INIT_STEP_DELAY_S 2
 #define NETWORK_INIT_ATTACH_BACKOFF_S 30
 #define NETWORK_RADIO_RESET_MAX 2
+/* 1.1.4: after NETWORK_RADIO_RESET_MAX resets in a row, at most one more per this period until the network is up. */
+#define NETWORK_RADIO_RESET_PERIOD_S 600U
+/* 1.1.4: an MQTT connect with no result after this long counts as failed. */
+#define MQTT_CONNECT_TIMEOUT_S 90U
 
 void MQTT_CheckPublishCook(void);
 /* 1.1.4 safe upload: why a cook publish is not confirmed. */
@@ -686,7 +690,6 @@ void connCheck(void){
             uint32_t elapsed = device_time - conn_devt;
             if (elapsed >= conn_devt_delay) {
 									connTriggered = true;
-							    connRetryCount = 0;
 									connStartTime = device_time;
 									handleConnect(CONNECT);
 							}
@@ -718,6 +721,7 @@ static uint8_t network_init_retry = 0;
 static uint32_t network_init_last_attempt = 0;
 static uint32_t network_init_step_delay_s = NETWORK_INIT_STEP_DELAY_S;
 static uint8_t network_radio_reset_count = 0;
+static uint32_t network_radio_reset_devt = 0;
 static bool network_boot_quiet_done = false;
 static char gsm_selected_apn[16] = GSM_APN_ONOMONDO;
 
@@ -728,8 +732,20 @@ static bool network_step_is_attach_failure(NetworkInitStep step) {
 	              step == NET_STEP_CREG);
 }
 
+/* 1.1.4: radio resets are budgeted. Before, every failed attach pass (no coverage, registration
+ * denied) did CFUN 0/1 at once: 127 resets in 30 min. Now NETWORK_RADIO_RESET_MAX in a row, then one
+ * per NETWORK_RADIO_RESET_PERIOD_S; the passes in between wait NETWORK_INIT_ATTACH_BACKOFF_S. */
+static bool network_radio_reset_allowed(void) {
+	return (bool)(network_radio_reset_count < NETWORK_RADIO_RESET_MAX ||
+	              (device_time - network_radio_reset_devt) >= NETWORK_RADIO_RESET_PERIOD_S);
+}
+
 static void network_radio_reset(void) {
 	DLOGW(DC_NET, "radio reset (CFUN 0/1), step %d", (int)network_init_step);
+	if (network_radio_reset_count < 255U) {
+		network_radio_reset_count++;
+	}
+	network_radio_reset_devt = device_time;
 	gsmCfun0Then1();
 	resetmodem = true;
 	mqtt_service_started = false;
@@ -740,11 +756,6 @@ static void network_attach_backoff(void) {
 	DLOGW(DC_NET, "attach backoff %d s", (int)NETWORK_INIT_ATTACH_BACKOFF_S);
 	network_init_retry = 0;
 	network_init_step_delay_s = NETWORK_INIT_ATTACH_BACKOFF_S;
-}
-
-/* After a failed attach/reg sequence: CFUN and restart bring-up. */
-static void network_on_attach_failed(void) {
-	network_radio_reset();
 }
 
 void networkInitRestart(void) {
@@ -966,6 +977,44 @@ static bool network_run_init_step(void) {
 	return step_ok;
 }
 
+/* 1.1.4: MQTT connect back-off after refused or unanswered connects: 30, 60, 120, then 240 s. */
+static uint32_t connBackoffS(void) {
+	uint32_t n = (connRetryCount != 0U) ? (connRetryCount - 1U) : 0U;
+	return 30UL << ((n < 3U) ? n : 3U);
+}
+
+/* Cellular is up. MQTT starts now unless it is not allowed or an earlier connect failed (then after the back-off). */
+static void network_ready_next(void) {
+	network_radio_reset_count = 0;
+	networkInitRestart();
+	if (!mqttConnectAllowed() || connRetryCount != 0U) {
+		enterConnState(NETWORK_READY);
+		if (connRetryCount != 0U) {
+			connDelay(connBackoffS());
+		}
+	} else {
+		enterConnState(CONNECTING);
+		connect();
+	}
+}
+
+/* 1.1.4: the broker refused the connect (or never answered). Before, this re-ran the whole network
+ * bring-up and connected again at once: 65 connects in 30 min. Now the cellular link is kept and the
+ * next connect waits connBackoffS(); every 4th failure re-checks the network from the start first. */
+static void mqttConnectFailed(void) {
+	connRetryCount++;
+	mqtt_service_started = false;
+	DLOGW(DC_MQTT, "connect failed %u, retry in %u s", (unsigned int)connRetryCount, (unsigned int)connBackoffS());
+	/* Both callers run in CONNECTING (checkMQTTConnection). The state test is explicit so the fwqa FSM model sees
+	 * CONNECTING -> NETWORK_INIT (golden table), not NETWORK_INIT from any state. */
+	if (currentConnState == CONNECTING && (connRetryCount & 3U) == 0U) {
+		enterConnState(NETWORK_INIT);
+		return;
+	}
+	enterConnState(NETWORK_READY);
+	connDelay(connBackoffS());
+}
+
 void networkInitCheck(void) {
 	/* Cellular bring-up is independent of stove state (ONOFF/IDLE/COOKING).
 	 * Only factory holds the modem; MQTT remains gated by mqttConnectAllowed(). */
@@ -1009,15 +1058,7 @@ void networkInitCheck(void) {
 		DLOG(DC_NET, "step %d ok", (int)network_init_step);
 		if (network_init_step >= NET_STEP_CLBS) {
 			DLOG(DC_NET, "network ready");
-			network_radio_reset_count = 0;
-			networkInitRestart();
-			/* Network ready regardless of stove state; MQTT only if allowed. */
-			if (!mqttConnectAllowed()) {
-				enterConnState(NETWORK_READY);
-			} else {
-				enterConnState(CONNECTING);
-				connect();
-			}
+			network_ready_next();
 			return;
 		}
 		if (network_init_step == NET_STEP_BOOT_QUIET && !network_boot_quiet_done) {
@@ -1046,23 +1087,13 @@ void networkInitCheck(void) {
 				network_init_step = NET_STEP_BOOT_QUIET;
 			} else if (network_init_step == NET_STEP_CLBS) {
 				/* Best-effort: finish bring-up even if CLBS failed after max retries. */
-				network_radio_reset_count = 0;
-				networkInitRestart();
-				if (!mqttConnectAllowed()) {
-					enterConnState(NETWORK_READY);
-				} else {
-					enterConnState(CONNECTING);
-					connect();
-				}
+				network_ready_next();
 				return;
-			} else if (network_step_is_attach_failure(network_init_step)) {
-				network_on_attach_failed();
 			} else if (network_init_step == NET_STEP_CSQ) {
 				/* CSQ 99 is "RF not ready yet" after CFUN; do not radio-reset on that. */
 				network_init_step = NET_STEP_AT_PROBE;
 				network_boot_quiet_done = true;
-			} else if (network_radio_reset_count < NETWORK_RADIO_RESET_MAX) {
-				network_radio_reset_count++;
+			} else if (network_radio_reset_allowed()) {
 				network_radio_reset();
 			} else {
 				network_init_step = NET_STEP_AT_PROBE;
@@ -1987,6 +2018,7 @@ void sendPayload(void){
 }
 uint32_t nconn = 0;
 static uint32_t mqtt_connect_wait_devt = 0;
+static uint32_t mqtt_connect_t0 = 0;
 
 ConnState currentConnState = DISCONNECTED;
 
@@ -2020,6 +2052,7 @@ void enterConnState(ConnState state) {
             break;
 				case CONNECTING:
 						mqtt_connect_wait_devt = device_time;
+						mqtt_connect_t0 = device_time;
             break;
         case DISCONNECTING:
             break;
@@ -2515,6 +2548,8 @@ void checkMQTTConnection(void) {
                 strstr(q.response, "tcp://") != NULL) {
                 DLOGW(DC_MQTT, "connect URC missed, session found by query");
                 enterConnState(CONNECTED);
+            } else if ((device_time - mqtt_connect_t0) >= MQTT_CONNECT_TIMEOUT_S) {
+                mqttConnectFailed();
             }
         }
         return;
@@ -2557,8 +2592,7 @@ void checkMQTTConnection(void) {
             const char *code = p + 17; /* strlen("+CMQTTCONNECT: 0,") */
             if (code[0] >= '1' && code[0] <= '9') {
                 DLOGE(DC_MQTT, "connect refused, code %c%c", code[0], (code[1] >= '0' && code[1] <= '9') ? code[1] : ' ');
-                mqtt_service_started = false;
-                enterConnState(NETWORK_INIT);
+                mqttConnectFailed();
                 UART0_ClearRxBuffer();
                 return;
             }
