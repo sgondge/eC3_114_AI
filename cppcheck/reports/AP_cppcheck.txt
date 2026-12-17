@@ -1,8 +1,10 @@
 cppcheck report for Project_54253.uvprojx
-Generated: 2026-12-17 00:24:57   cppcheck: C:\Program Files\Cppcheck\cppcheck.exe
+Generated: 2026-12-17 18:56:24   cppcheck: C:\Program Files\Cppcheck\cppcheck.exe
 Files analysed: 31
 
+C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\project\AP\Utils.c(1124): note: [cppcheck] shadowVariable: Local variable 'clbs' shadows outer variable
 
- Findings: 0
+ Findings: 1  (1 style)
+ Most frequent: shadowVariable x1
  Time: 3.0s   Reports: C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\cppcheck\reports\AP_cppcheck.xml, C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\cppcheck\reports\AP_cppcheck.txt
 ====================================================================================================

@@ -2,5 +2,10 @@
 <results version="2">
     <cppcheck version="2.21.0"/>
     <errors>
+        <error id="shadowVariable" severity="style" msg="Local variable &apos;clbs&apos; shadows outer variable" verbose="Local variable &apos;clbs&apos; shadows outer variable" cwe="398" file0="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/Utils.c">
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/Utils.c" line="1124" column="16" info="Shadow local variable"/>
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/Utils.h" line="132" column="19" info="Shadowed variable"/>
+            <symbol>clbs</symbol>
+        </error>
     </errors>
 </results>
