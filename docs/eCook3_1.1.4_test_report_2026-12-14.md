@@ -1,6 +1,6 @@
 # eCook3 1.1.4: test report, 2026-12-14
 
-Host simulation (`sim/`) run against the `fw_1.1.4` working tree in `eC3_114_AI` as of 2026-12-12 03:30 (last edits: `main.c`, `ota_commands.c`, the `gr` / `fr` commands). The simulation compiles the real AP sources (`project/AP`, `utilities/UART0.c`) for the host and drives them through a simulated A7682E modem, MQTT broker, flash, power boards and keys. Nothing here ran on a stove or a real modem.
+Host simulation (`qa/sim/`) run against the `fw_1.1.4` working tree in `eC3_114_AI` as of 2026-12-12 03:30 (last edits: `main.c`, `ota_commands.c`, the `gr` / `fr` commands). The simulation compiles the real AP sources (`project/AP`, `utilities/UART0.c`) for the host and drives them through a simulated A7682E modem, MQTT broker, flash, power boards and keys. Nothing here ran on a stove or a real modem.
 
 ## 1. Result
 
@@ -9,7 +9,7 @@ Host simulation (`sim/`) run against the `fw_1.1.4` working tree in `eC3_114_AI`
 | **A**: tree exactly as it is | 69 | 236 | 23 |
 | **B**: same tree, only `eCooker.c` line 21 `Emulated_EEPROM_Write_Serial_ID(298851081);` disabled | 69 | 249 | 10 |
 
-The 10 failures in B are two firmware issues (F1, F2). The 13 extra failures in A all come from the bench serial line (F3). Full logs: `sim/results/fw_1.1.4_2026-12-14_A_as-is.txt` and `sim/results/fw_1.1.4_2026-12-14_B_serial-line-off.txt`.
+The 10 failures in B are two firmware issues (F1, F2). The 13 extra failures in A all come from the bench serial line (F3). Full logs: `qa/sim/results/fw_1.1.4_2026-12-14_A_as-is.txt` and `qa/sim/results/fw_1.1.4_2026-12-14_B_serial-line-off.txt`.
 
 Static checks on the same tree: `gcc -Wall -Wextra` over all AP sources and `UART0.c` gives only `-Wswitch` (one event switch in `FSM.c`) and one misleading-indentation note in `UART0.c` (an intentional empty drain loop followed by the debug hook; harmless). cppcheck: 0 findings, matching the repo's own report of 2026-12-12.
 
@@ -66,7 +66,7 @@ Existing tests updated for the upload rule (cooking data is no longer sent at st
 - **T4-11** checks the safe-upload QoS contract.
 - **T5-05**: power cuts are now armed while the stove is on. Armed at OFF, none fired under the new rule (0 of 51); now 78 of 81 fire, with a check that they do.
 
-Harness: a modem power-off/on counter (PWRKEY), plate power accessor, `t_scratch` in the shared state for test values that must survive a firmware reset, a bigger downlink buffer, and `sim/run.sh` (build and run; falls back to `qemu-i386` where page 0 cannot be mapped).
+Harness: a modem power-off/on counter (PWRKEY), plate power accessor, `t_scratch` in the shared state for test values that must survive a firmware reset, a bigger downlink buffer, and `qa/sim/run.sh` (build and run; falls back to `qemu-i386` where page 0 cannot be mapped).
 
 ## 4. Not covered
 
@@ -75,8 +75,8 @@ Not implemented in the tree, so not testable yet: encrypted OTA backup to the mo
 ## 5. How to run
 
 ```
-sim/run.sh            # all 69 scenarios, about 8 minutes under QEMU
-sim/run.sh T7         # one group by ID prefix
+qa/sim/run.sh            # all 69 scenarios, about 8 minutes under QEMU
+qa/sim/run.sh T7         # one group by ID prefix
 ```
 
 Needs Linux with `gcc-multilib`, plus `qemu-user` where the kernel refuses a mapping at page 0. Build B was made by commenting out `eCooker.c` line 21 in a copy of the tree; the firmware sources in the folder were not changed.

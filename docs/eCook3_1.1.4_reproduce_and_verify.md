@@ -52,7 +52,7 @@ sudo /tmp/sim_base
 
 `sudo` is needed because the flash is mapped at address 0 (alternative: `sudo sysctl vm.mmap_min_addr=0`).
 On the 1.1.4 build a line reads `fixed`, `ok` or `FAIL`. On the baseline build the same check reads `REPRODUCED` when the defect shows.
-Saved runs: `sim/results/fw_1.1.4_t5.txt` and `sim/results/baseline_1.1.3.1.txt`.
+Saved runs: `qa/sim/results/fw_1.1.4_t5.txt` and `qa/sim/results/baseline_1.1.3.1.txt`.
 
 ## 3. Issue by issue
 
@@ -80,7 +80,7 @@ The backend still has to drop duplicates by `mid`. A PUBACK that is lost after A
 | T1-11/13/14 | same `mid` after MCU reset with the ICCID unreadable; SIM swap changes it | matches |
 | T1-15 | ICCID never read → fold 0 | matches |
 
-On hardware: take one cooking message from the test client and compute the value with the reference function `fnv` in `sim/tests.c`. Field `"mid":"<decimal>"`.
+On hardware: take one cooking message from the test client and compute the value with the reference function `fnv` in `qa/sim/tests.c`. Field `"mid":"<decimal>"`.
 
 ### Offline store
 
@@ -148,7 +148,7 @@ Store format note: a deleted record is now marked by programming its first word 
 ## 7. Changed files
 
 `project/AP`: `Payload.c/.h`, `EEPROM.c/.h`, `Utils.c/.h`, `main.c`, `FSM.c`, `GPTM0.c`, `eCooker.c/.h`, `ota_commands.c`, `cli.c/.h`. `utilities`: `UART0.c/.h` (one hook for debug printing; shared with IAP, so rebuild the IAP only if you intend to reflash it — otherwise leave the IAP binary as it is).
-New: `sim/` (simulation and tests, not part of the Keil project).
+New: `qa/sim/` (simulation and tests, not part of the Keil project).
 
 ## 8. Suggested order on hardware
 

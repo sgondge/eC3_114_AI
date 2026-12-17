@@ -193,6 +193,6 @@ What the lines look like (simulation, cook then stove off, good network):
 [71452][MQTT] conn CONNECTED -> NETWORK_READY
 ```
 
-Simulation tests added in `sim/tests_dbg.inc`: DBG-01 (banner, categories, every line well formed, `dbg -0` silences), DBG-02 (port stalled: whole lines dropped, `[DBG] n bytes dropped`, nothing half-written, upload unaffected), DBG-03 (X-API-Key hidden, URL query cut, one line per reply line), DBG-04 (debug off prints nothing). T1-01 updated to the new format. The CLI parsing of `dbg -1`/`dbg -0`/`dbg -x` is not simulated (no factory-mode CLI input in the sim): bench check 1.
+Simulation tests added in `qa/sim/tests_dbg.inc`: DBG-01 (banner, categories, every line well formed, `dbg -0` silences), DBG-02 (port stalled: whole lines dropped, `[DBG] n bytes dropped`, nothing half-written, upload unaffected), DBG-03 (X-API-Key hidden, URL query cut, one line per reply line), DBG-04 (debug off prints nothing). T1-01 updated to the new format. The CLI parsing of `dbg -1`/`dbg -0`/`dbg -x` is not simulated (no factory-mode CLI input in the sim): bench check 1.
 
 Not measured: flash and RAM size (bench check 12, needs a Keil build), timing on hardware (check 8).

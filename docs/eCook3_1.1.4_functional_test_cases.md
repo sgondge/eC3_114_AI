@@ -2,7 +2,7 @@
 
 Version 2026-12-14. Firmware under test: `fw_1.1.4` working tree in `eC3_114_AI` (last firmware edit 2026-12-12, `1.1.4_cl_t1`).
 
-This document lists the test cases for the whole product: stove usage, connectivity configurations, data storage, data publishing, data retrieval and data erasing. Each case is either automated in the host simulation (`sim/`, method **Sim**) or must be run on a real stove (method **Bench**). The bug list in section 2 is ranked by severity; every bug has a test that reproduces it.
+This document lists the test cases for the whole product: stove usage, connectivity configurations, data storage, data publishing, data retrieval and data erasing. Each case is either automated in the host simulation (`qa/sim/`, method **Sim**) or must be run on a real stove (method **Bench**). The bug list in section 2 is ranked by severity; every bug has a test that reproduces it.
 
 **Results** are from build B: the tree with only the bench line `Emulated_EEPROM_Write_Serial_ID(298851081)` in `eCooker.c` disabled. With that line in place, 16 more checks fail (bug 7). Pass = all checks of the case pass.
 
@@ -19,7 +19,7 @@ This document lists the test cases for the whole product: stove usage, connectiv
 | Data retrieval | 5 | 4 | 1 | 1 |
 | Data erasing | 11 | 10 | 1 | 0 |
 
-A row can group several simulation scenarios. The full run has 119 scenarios (50 new today in T9–T11, 69 from the morning) and gives **379 passed, 24 failed** checks on build B, and **363 passed, 40 failed** on the tree as it is. All 24 failures in build B belong to bugs 1–5, 8–11 and 14–16; no earlier scenario regressed. Logs: `sim/results/fw_1.1.4_2026-12-14_full_B_serial-line-off.txt` and `sim/results/fw_1.1.4_2026-12-14_full_A_as-is.txt`.
+A row can group several simulation scenarios. The full run has 119 scenarios (50 new today in T9–T11, 69 from the morning) and gives **379 passed, 24 failed** checks on build B, and **363 passed, 40 failed** on the tree as it is. All 24 failures in build B belong to bugs 1–5, 8–11 and 14–16; no earlier scenario regressed. Logs: `qa/sim/results/fw_1.1.4_2026-12-14_full_B_serial-line-off.txt` and `qa/sim/results/fw_1.1.4_2026-12-14_full_A_as-is.txt`.
 
 ## 2. Bugs found, ranked
 
@@ -42,6 +42,16 @@ A row can group several simulation scenarios. The full run has 119 scenarios (50
 | 15 | Low | A current sample with a zero fraction byte (exactly n.00 A) is read as 0 A | T11-17 | `main.c` checks only `I2C_Rx_Data[5]` (the fraction byte) | Test both bytes (`[5]` and `[13]`) |
 | 16 | Low | CLI `meta -s` prints an empty line instead of the serial | T11-12 | The CLI's `my_fprintf` has no `%u` | Use `%d` or add `%u` |
 | 17 | Low | On `on_demand`, errors are only sent once 3 are queued: a single power-board error may never be reported | T11-11 (setup) | `nerr >= 3` gate | Also send when the oldest error is older than a day |
+
+**Fixed 2026-12-17** (simulation; Keil build and bench still to do): bugs 1, 2, 3, 9, 10, 14, 15, 16. How:
+- 1 (T10-14): modem watchdog in `main.c` — STATUS low for 20 s, or 6 AT commands in a row with no byte back, power-cycles the modem with PWRKEY and restarts the network bring-up; at most once per 10 min; not in factory or during an update. The loading animation in `GSMpoweron()` now runs only when `updateAnimationActive` is set, so the cooking display is not disturbed.
+- 2 (T10-08/09): attach failures go through the radio-reset budget: 2 resets in a row, then one per 10 min, 30 s back-off in between (4 resets in 30 min).
+- 3 (T10-12): refused or unanswered (90 s) MQTT connects back off 30, 60, 120, then 240 s with the cellular link kept; every 4th failure re-runs the network bring-up first (10 connects in 30 min, recovery within 4 min).
+- 9 (T11-05): the network bring-up CLBS result is also kept in `main.c`'s `clbs`, so `loc` is no longer reset to "NA".
+- 10 (T10-04): a `pu` that changes keepAlive or persistentFlag reconnects once nothing is in flight; always_on keeps the link at OFF.
+- 14 (T10-03): `pu` keepAlive range 10..1200; a stored value above 1200 is read as 1200.
+- 15 (T11-17): current = byte 13 + byte 5 / 256, no test on the fraction byte.
+- 16 (T11-12): `my_fprintf` handles `%u` (and negative `%d`).
 
 ¹ Critical if the A7682E can power itself down in the field (under-voltage power-down on a battery-backed MCU, thermal shutdown). The PWRKEY wiring decides this; bench test B-CN-03 confirms it.
 
@@ -93,18 +103,18 @@ Observations, not counted as bugs: `STATE_ERROR` is never entered (nothing raise
 |---|---|---|---|---|---|
 | T10-01 | P1 | Sim | ICCID 894573… and 89014… | APN onomondo / iot-eu.aer.net; both connect | Pass |
 | T10-02 | P1 | Sim | Default connect, then `pu` keepAlive 300 + persistentFlag 1 | Client ID = serial; 600 s, flag 0; next connect 300 s, flag 1 | Pass |
-| T10-03 | P3 | Sim | `pu` keepAlive 3600 | Value reported = value used | **Fail** (bug 14) |
-| T10-04 | P2 | Sim | always_on, `pu` keepAlive only, then persistentFlag only | Reconnects with the new value within 5 min | **Fail** (bug 10) |
+| T10-03 | P3 | Sim | `pu` keepAlive 3600 | Value reported = value used | **Pass** (bug 14 fixed 2026-12-17; test now expects 3600 rejected, 1200 used) |
+| T10-04 | P2 | Sim | always_on, `pu` keepAlive only, then persistentFlag only | Reconnects with the new value within 5 min | **Pass** (bug 10 fixed 2026-12-17) |
 | T10-05 | P2 | Sim | on_demand: upload while on, then 2 new blocks | Link closes after the upload, reopens for new blocks | **Fail** (bug 11) |
 | T10-06 | P2 | Sim | always_on while on for 15 min | Stays connected, no reconnects | Pass |
 | T10-07 | P1 | Sim | No SIM 30 min, then SIM back | Bounded attempts; uploads within 15 min | Pass |
-| T10-08 | P1 | Sim | Not registered 30 min, then coverage | ≤ 10 radio resets in 30 min; uploads after | **Fail** (bug 2: 127 resets) |
-| T10-09 | P1 | Sim | Registration denied 30 min | Same | **Fail** (bug 2) |
+| T10-08 | P1 | Sim | Not registered 30 min, then coverage | ≤ 10 radio resets in 30 min; uploads after | **Pass** (bug 2 fixed 2026-12-17: 4 resets) |
+| T10-09 | P1 | Sim | Registration denied 30 min | Same | **Pass** (bug 2 fixed 2026-12-17: 4 resets) |
 | T10-10 | P1 | Sim | No signal (CSQ 99) 30 min | Same | Pass |
 | T10-11 | P1 | Sim | NETOPEN fails 30 min | Same | Pass |
-| T10-12 | P1 | Sim | Broker refuses 30 min | ≤ 15 connects in 30 min; uploads after | **Fail** (bug 3: 65) |
+| T10-12 | P1 | Sim | Broker refuses 30 min | ≤ 15 connects in 30 min; uploads after | **Pass** (bug 3 fixed 2026-12-17: 10 connects) |
 | T10-13 | P1 | Sim | No network time at all | Real dates in Cook payloads | **Fail** (bug 5) |
-| T10-14 | P1 | Sim | Modem powers off while connected | Power-cycles the modem, reconnects within 10 min | **Fail** (bug 1) |
+| T10-14 | P1 | Sim | Modem powers off while connected | Power-cycles the modem, reconnects within 10 min | **Pass** (bug 1 fixed 2026-12-17: modem watchdog) |
 | T10-15 | P1 | Sim | Cooked before the first time sync, uploaded after | Real dates in Cook payloads | **Fail** (bug 5) |
 | T6-01..03 | P1 | Sim | MQTT session lost (silent / URC), OFF before connect | No ERROR loop, data kept and uploaded later | Pass |
 | R-11, T4-04 | P1 | Sim | Strategy `once` (same day, next day, no epoch) | One connection per day; uploads on the first | **Fail** (bug 4) |
@@ -132,7 +142,7 @@ Observations, not counted as bugs: `STATE_ERROR` is never entered (nothing raise
 | T2-03 | P1 | Sim | Power cut at each of the first 48 flash ops after a PUBACK | Never lost, never faults | Pass |
 | T2-CNT | P1 | Sim | Corrupt count recovery | Count rebuilt from records | Pass |
 | T5-05 | P1 | Sim | Soak: 250 cycles, bad network, 78 power cuts | No fault, no loss | Pass |
-| T11-17 | P3 | Sim | Exactly 4.00 A current | Averaged as 4 A | **Fail** (bug 15) |
+| T11-17 | P3 | Sim | Exactly 4.00 A current | Averaged as 4 A | **Pass** (bug 15 fixed 2026-12-17) |
 | B-ST-01 | P1 | Bench | Pull the battery during a session write (20 times) | Store consistent at next boot | |
 | B-ST-02 | P2 | Bench | Read back flash with e-Link32 after 100 sessions | Layout per the functionality guide | |
 
@@ -141,7 +151,7 @@ Observations, not counted as bugs: `STATE_ERROR` is never entered (nothing raise
 | ID | Pri | Method | Test | Expected | Result |
 |---|---|---|---|---|---|
 | T11-04 | P1 | Sim | Meta, Cook, CookAgg, errC, response in one run | All valid JSON; spec fields; right topics | Pass |
-| T11-05 | P2 | Sim | Meta content | ICCID, plates, location, time, BatV, STL, stvcnt | **Fail** (bug 9: loc "NA") |
+| T11-05 | P2 | Sim | Meta content | ICCID, plates, location, time, BatV, STL, stvcnt | **Pass** (bug 9 fixed 2026-12-17) |
 | T11-06 | P1 | Sim | Real cooks at levels 2 and 8 | 400 W / 1500 W; pwrC = W·s/3600; Pg = A·V·s/3600 | Pass |
 | T11-07 | P2 | Sim | Dual plate level 3 and boost | 500 W and 1650 W | Pass |
 | T11-08 | P1 | Sim | ncb 1, 5, 10 with 10 blocks | 10 / 2 / 1 messages, 10 entries, complete JSON | Pass |
@@ -160,7 +170,7 @@ Observations, not counted as bugs: `STATE_ERROR` is never entered (nothing raise
 
 | ID | Pri | Method | Test | Expected | Result |
 |---|---|---|---|---|---|
-| T11-12 | P2 | Sim | Factory CLI `cook -n`, `cook -m`, `cook -p`, `meta -s`, `meta -i` | Correct count, capacity, all blocks with watts, serial, ICCID | **Fail** (bug 16: `meta -s` blank) |
+| T11-12 | P2 | Sim | Factory CLI `cook -n`, `cook -m`, `cook -p`, `meta -s`, `meta -i` | Correct count, capacity, all blocks with watts, serial, ICCID | **Pass** (bug 16 fixed 2026-12-17) |
 | T7-05 | P2 | Sim | `rp` over MQTT after a power cycle | Stored parameters returned | Pass |
 | T1-18 | P2 | Sim | `rp` response topic | `resp/<serial>` | Pass |
 | T11-15 | P3 | Sim | `cook -d 7`, `cook -d 5000` | 7 records; stops at capacity, no fault | Pass |
@@ -185,8 +195,8 @@ Observations, not counted as bugs: `STATE_ERROR` is never entered (nothing raise
 ## 4. How to run
 
 ```
-sim/run.sh            # all 119 scenarios, about 12 minutes under QEMU
-sim/run.sh T9         # stove usage    (T10 connectivity, T11 storage/publishing/retrieval/erasing)
+qa/sim/run.sh            # all 119 scenarios, about 12 minutes under QEMU
+qa/sim/run.sh T9         # stove usage    (T10 connectivity, T11 storage/publishing/retrieval/erasing)
 ```
 
 Linux with `gcc-multilib`; `qemu-user` where page 0 cannot be mapped. New harness features: key events (`fw_key`), factory CLI input (`fw_cli`), I2C frame read-back, injectable network faults (`S->m_net_fault`: no SIM, not registered, denied, no signal, NETOPEN failure), capture of the APN, client ID and MQTT connect line, and flash program counts per page.

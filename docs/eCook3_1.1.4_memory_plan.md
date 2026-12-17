@@ -6,6 +6,23 @@ Tags: **[S]** stated by Sagar, **[V]** verified in the tree or map, **[E]** esti
 
 Requirement [S]: all 1.1.4 features are to be implemented, **including SMS commands**, so memory is planned rather than spent first-come.
 
+## 000. Network-fault fixes, SMS QoS and `fw` status — 2026-12-17 [E]
+
+Starting point: `HT32.map` of 2026-12-16 (after the `sscanf` removal, battery state reverted): AP load region `0x14CF4` = 85,236 B compressed, **3,340 B** below the CI limit `0x15A00`; RAM `0x3ED0` = 16,080 B, 288 B free.
+
+| Change | Flash [E] | RAM, static |
+|---|---|---|
+| Modem watchdog (`main.c`), AT-silence counter (`Utils.c`), `gsmRestartBringUp()` shared with `gr` | | 9 B |
+| Radio-reset budget, connect back-off and 90 s connect timeout (`Payload.c`) | | 8 B |
+| keepAlive range / live reconnect, KI-03 growing back-off | | 5 B |
+| KI-01 CLBS streak (`Utils.c`) | | 2 B |
+| T11-05 / T11-12 / T11-17 fixes (`main.c`, `cli.c`) | about 0 (the `%u` code replaces the old `%d` code) | 0 |
+| SMS `QOS` (`ota_commands.c`) | | 0 |
+| `fw` status (`ota_commands.c`, `Utils.c`), `fw_cid` word in `RuntimeParams` | | 6 B (+4 B in the params struct) |
+| **Total, measured with `arm-none-eabi-gcc` on the changed files** | **+1,263 B at `-Os`, +1,738 B at `-O2`** | **≈ 30 B** |
+
+ARM Compiler 5 `-O2` usually lands between the two gcc figures, so expect the AP image near 86.5–87 KB, leaving roughly 1.6–2 KB to the CI limit. The battery-state feature (reverted for size) does not fit in that without first cutting something (section 3 step 3, `cli.c`). **To do on Sagar's side:** Keil build, record the load-region size and RW+ZI here.
+
 ## 00. Map check 2026-12-16 and `sscanf` removal [V]
 
 **Map check.** `MDK_ARMv5/HT32/54253/List/HT32.map`, Keil build of 2026-12-16 14:34 IST (`-O2`, 0 errors, 0 warnings). No source file was newer than this map when it was read, so it describes the tree with the 1.1.4 features implemented so far (backup before OTA, `mid`, SMS, debug mode, store-full aggregate; not yet: battery state, daily connection log, IAP security), **before** the `sscanf` removal below.
@@ -36,7 +53,7 @@ What this means:
 Checks:
 - `strScan` against glibc `sscanf`: 4.5 million random and real-modem inputs over all 12 format strings, 0 differences (return value and every stored field).
 - New response JSON against the old cJSON output: 200,000 random parameter sets, including serials above `INT_MAX`, 0 differences, byte for byte.
-- Host simulation, full run before and after: 464 passed / 29 failed both times, every line of output identical. The 29 failures are the ones already in `sim/results/fw_1.1.4_2026-12-16_flash_wear.txt`; none is new.
+- Host simulation, full run before and after: 464 passed / 29 failed both times, every line of output identical. The 29 failures are the ones already in `qa/sim/results/fw_1.1.4_2026-12-16_flash_wear.txt`; none is new.
 
 Expected effect [E] (needs a Keil build to confirm):
 

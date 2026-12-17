@@ -1,7 +1,7 @@
 # eCook3 1.1.4 — Store-full aggregate and flash wear (10-year life)
 
 Status: **implemented 2026-12-16 (D-16)** in the working tree of `fw_1.1.4`, not committed. Simulation: 37 WR checks pass; full suite 464 passed / 29 failed (before: 424 / 30; the 29 are among the earlier 30). Rev 2 (13:30): store no longer reports full after a LIFO drain from a full store; `cook -d` folds into the aggregate past capacity. **Keil build and bench test pending.**
-Files: `EEPROM.c/.h`, `Payload.c`, `FSM.c`, `ota_backup.c`, `cli.c`, `MDK_ARMv5/linker.lin`; tests `sim/tests_wr.inc` (new), `sim/sim_fw.c`, `sim/sim.h`, `sim/tests.c`, `sim/tests_t2.inc`, `sim/tests_t11.inc`, `sim/tests_bk.inc`.
+Files: `EEPROM.c/.h`, `Payload.c`, `FSM.c`, `ota_backup.c`, `cli.c`, `MDK_ARMv5/linker.lin`; tests `qa/sim/tests_wr.inc` (new), `qa/sim/sim_fw.c`, `qa/sim/sim.h`, `qa/sim/tests.c`, `qa/sim/tests_t2.inc`, `qa/sim/tests_t11.inc`, `qa/sim/tests_bk.inc`.
 
 ## 1. Requirement
 
@@ -151,7 +151,7 @@ next session → ring write at head (erase-ahead only when the head reaches a DE
 
 ## 5. Tests
 
-Simulation, `sim/tests_wr.inc` (run `sim/run.sh WR`). Flash model: erase counter per page, power cut before flash operation k.
+Simulation, `qa/sim/tests_wr.inc` (run `qa/sim/run.sh WR`). Flash model: erase counter per page, power cut before flash operation k.
 
 | ID | What | Result 2026-12-16 |
 |---|---|---|

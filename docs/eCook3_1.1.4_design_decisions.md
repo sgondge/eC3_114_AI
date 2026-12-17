@@ -35,6 +35,11 @@ Almost all of the change is in three files: `Payload.c` (publish and confirmatio
 | D-14 | Debug mode from the CLI (`dbg -1`/`dbg -0`), categorised lines, RAM only | No way to see AT traffic and publish results on a bench unit | `dbg_log.c`, `cli.c`, `UART0.c`, log lines across the AP |
 | D-15 | Static-analysis clean-up, including four real bug fixes | cppcheck report now shows 0 findings for the application | many |
 | D-16 | Ring store with lazy erase, aggregate in a journal page, counter word retired, linker size limit | Flash wear: three pages would pass 10,000 erases well inside the 10-year life; D-08 fold could lose ~51 sessions on a power cut | `EEPROM.c/.h`, `Payload.c`, `FSM.c`, `ota_backup.c`, `cli.c`, `linker.lin` |
+| D-17 | Essential mode sends its `CookAgg` once one block is stored, in every strategy | With `always_on`/`on_demand`, essential waited for `numCookBlock` blocks (ncb 10 and 3 stored: nothing sent) | `Payload.c` |
+| D-18 | `pu` all or nothing; integers strict; last command response resent until acked | Rejected `pu` left RAM half changed and could reconnect; `"abc"` became 0; responses lost during a reconnect or on a publish error | `ota_commands.c`, `Utils.c/.h`, `Payload.c`, `main.c` |
+| D-19 | SMS sweep reads SIM memory (`SM`) then modem memory (`ME`) | SMS-08: an SMS stored on the SIM before the first 1.1.4 sweep was never read | `ota_commands.c` |
+| D-20 | `on_demand` keeps MQTT up for the whole on-period and closes it at stove OFF | T10-05 expected a close after each upload; decided intended (no reconnect per upload, commands received while cooking). B-11 closed | — (tests only) |
+| D-21 | Sessions closed before network time keep device-time `onT` | By design since 1.1.3; `tsf` stays assessment-only. B-05 closed; T10-13/15 now check that such sessions are published | — (tests only) |
 
 Section 6 lists changes in the tree that are not design decisions and must be settled before this is committed or built for any unit other than the bench stove. The most serious one: `eCooker.c` now writes serial ID 298851081 at every boot.
 
@@ -140,7 +145,7 @@ Simulation: R-01 (120 identical meta payloads in 2 min on 1.1.3.1, 1 on this tre
 - Command-response payloads have no `mid`.
 - Meta `ts` stays the time of the first attempt; a meta that waits hours for a PUBACK reports that older time. If the first attempt had no epoch yet, `ts` stays device time even after the epoch is synced.
 - Without an epoch, two boots that send their first meta at the same device time with the same counters would get the same mid. The payloads would then also be identical.
-- Simulation: MID-01, MID-02 (meta), MID-03 (errors) in `sim/tests_dbg.inc`.
+- Simulation: MID-01, MID-02 (meta), MID-03 (errors) in `qa/sim/tests_dbg.inc`.
 - The store-full aggregate record (D-08) has its own formula: the session formula on its fields, then both energy sums. This was not in your spec and needs your agreement and the backend owner's.
 
 ### D-05 Store ends below the option-byte page
@@ -342,6 +347,24 @@ Spec: `eCook3_1.1.4_store_full_and_flash_wear_spec.md`.
 
 Simulation: WR-01 to WR-12 (35 checks pass); worst store page 14 erases in 20,000 sessions, journal 98 erases in 5,000 folds. Full suite 459 passed / 30 failed, same 30 as before.
 
+### D-17 Essential mode is not held back by `numCookBlock` (decided by Sagar 2026-12-17)
+
+**Before:** with `always_on` and `on_demand`, the upload started only when the store held `numCookBlock` blocks, in both payload modes. In essential mode one `CookAgg` covers every stored block, so the threshold only delayed data: `numCookBlock` 10 with 3 blocks stored sent nothing. `once` already sent whatever was stored.
+**Now:** essential mode starts the upload at 1 stored block in every strategy. `all` mode keeps `numCookBlock` as its chunk size and threshold (T8-08 unchanged).
+Simulation: ESS-01 to ESS-06 (essential x always_on / on_demand / once, below ncb and full store with folded aggregate).
+
+### D-18 OTA parameter update reliability
+
+Spec item "Firmware OTA parameter update reliability and functionality" had no failure description (handover U-03). Bench simulation of every `pu` path found three defects, now fixed:
+1. A rejected `pu` left the earlier options changed in RAM, and a `keepAlive` among them still forced a reconnect. Now `g_params` and the two "changed" flags are restored when any option is rejected or the flash write fails (PU-01).
+2. `json_get_int()` took `"abc"` as 0, `"5x"` as 5 and 600.9 as 600, and reported `ok:true`. Now only whole numbers and digit strings are accepted (PU-02; T7-15 items 8.1 and 8.4 changed from KNOWN to fixed).
+3. A response that could not be written, or whose `+CMQTTPUB` failed, was lost (the `rp` after a `keepAlive` change was dropped by the reconnect). Now the last response is kept and resent by `respRetryService()`, 3 sends in all, one slot (PU-03, PU-04).
+
+### D-19 SMS on the SIM (SMS-08)
+
+**Before:** the sweep set `AT+CPMS="ME","ME","ME"` and read only modem memory. A76XX factory default is `"SM","SM","SM"`, so an SMS that arrived before the first 1.1.4 sweep (new unit, or a field unit just updated from 1.1.3.x) stayed on the SIM unread.
+**Now:** each sweep reads `"SM"` (storage kept on `"ME"`), then `"ME"`, sharing the 5-per-sweep budget. A SIM without SMS storage answers ERROR to the first `CPMS` and that pass is skipped.
+
 ---
 
 ## 6. Changes in the tree that need a decision before commit
@@ -354,7 +377,7 @@ These are in the diff but are not explained in the 1.1.4 documents. Items 1 to 3
 | 2 | `eCooker.c`: firmware string is `"1.1.4_cl_t1"` | Documents say `1.1.4_t1` and `1.1.4_t5`. The build cannot be matched to a test record | Set one agreed string per build |
 | 3 | `ht32_touchkey_conf.h`: `KEY12_EN` and `KEY13_EN` changed from 1 to 0 | Two touch keys disabled. No reason recorded | Confirm intended (board variant?) or revert |
 | 4 | `project/IAP/main.c`, `IAP/BFTM0.c`, shared `utilities/UART0.c` changed | The bootloader binary built from this tree differs from the one in the field, against the "IAP stays unchanged" rule. In `IAP/main.c` the watchdog restart after `NVIC_SystemReset()` was removed (unreachable) and `len` became unsigned | Keep flashing the released bootloader binary, or rebuild, confirm it fits 12 KB and retest. Do not mix |
-| 5 | `RTC.c` `checkShutoff()`: `? 1 : 1` became `? 1 : 3` | On a single-plate stove the byte sent to the power board at shutoff changes from 1 to 3. This is a behaviour change made to silence a cppcheck finding | Confirm the correct value with the power-board protocol. If 1 was right, restore it and suppress the warning |
+| 5 | `RTC.c` `checkShutoff()`: `? 1 : 1` became `? 1 : 3` | **Resolved 2026-12-17.** `? 1 : 3` is correct: single plate uses id 3 on bus 0 in every other stop path and in the level command (STP-01), so the old `? 1 : 1` was the defect. The real STP-02 failure was the next line, `I2C1_Tx_Data[0] = 3`: the R board on a dual stove got id 3 instead of 1 at the 2 h shut-off. Now 1, as in its level command | Confirm on a dual-plate stove that the R plate stops at the 2 h shut-off |
 | 6 | `RTC.c` `__init__RTCEpoch()`: an `if` was replaced by a bare block with a comment that the condition was already checked above | Correct only while the earlier check stays in place | Review once |
 | 7 | `MDK_ARMv5/RTE/_HT32/RTE_Components.h` now defines `RTE_DataExchange_JSON_cJSON`; `.uvguix`, `.uvmpw`, `IAP.lnp` changed | Keil workspace state, not design | Leave the `.uvguix.*` files out of the commit; check the cJSON pack entry is wanted |
 | 8 | `IAP/main.c`: record checksum is now stored in the record but still not verified | No change in protection. Already on your to-do list | Decide with IAP security scope |
@@ -365,7 +388,7 @@ These are in the diff but are not explained in the 1.1.4 documents. Items 1 to 3
 ## 7. What is not verified
 
 - No Keil build. Code size was estimated on 2026-12-06 at about +5.2 KB against 9.6 KB free. The session-lost handling, QoS command and UART changes dated 2026-12-09 came after that estimate.
-- The simulation results in `sim/results/` (78 checks passed, soak 481 of 481 sessions delivered) are dated 2026-12-06.
+- The simulation results in `qa/sim/results/` (78 checks passed, soak 481 of 481 sessions delivered) are dated 2026-12-06.
 - Re-run 2026-12-11 on the tree with debug mode and meta/error `mid`: 116 checks, 107 pass, 9 fail (T1-03, T1-10, T1-11, T1-15, T1-18, T2-01, R-06, R-07, T5-05). All 9 come from section 6, item 1: the fixed serial is programmed over the serial the simulation writes, so `sn` differs from the test's reference and the word is a write onto non-erased flash. With that one line disabled all 116 pass. Same 9 failures before the 2026-12-11 changes. Running the simulation needs `vm.mmap_min_addr=0`; some sandboxes refuse page 0 even then.
 - Nothing has run on a stove or a real A7682E. Section 6 of `eCook3_1.1.4_reproduce_and_verify.md` lists what only hardware can show.
 

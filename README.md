@@ -47,7 +47,7 @@ eCOOK3_firmware_OTA/
 ├── utilities/           Board support and middleware
 ├── MDK_ARMv5/           Keil µVision 5 project (HT32F54253)
 ├── RELEASE/             Shipped .hex images (latest + Archives/)
-├── sim/                 Host simulation of the AP firmware (Linux, gcc)
+├── qa/                  QA agents (fwqa, ecook3qa) and the host simulation in qa/sim/ (Linux, gcc)
 └── docs/                Firmware specification, changelog, 1.1.4 specs, diagrams
 ```
 
@@ -80,6 +80,6 @@ eCOOK3_firmware_OTA/
 
 ## Testing without hardware
 
-`sim/run.sh` builds the AP sources for the host against a modelled A7682E modem, flash and board, and runs the scenarios; `sim/run.sh T7` runs only IDs starting with `T7`. Needs Linux with `gcc-multilib` (and `qemu-user` where page 0 cannot be mapped). Results of earlier runs are in `sim/results/`.
+`qa/sim/run.sh` builds the AP sources for the host against a modelled A7682E modem, flash and board, and runs the scenarios; `qa/sim/run.sh T7` runs only IDs starting with `T7`. Needs Linux with `gcc-multilib` (and `qemu-user` where page 0 cannot be mapped). Results of earlier runs are in `qa/sim/results/`.
 
 Release notes, known issues, and test links are in [docs/CHANGELOG.md](docs/CHANGELOG.md).

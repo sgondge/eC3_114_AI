@@ -228,7 +228,7 @@ Status: **implemented on `fw_1.1.4`, simulation passing, not yet built in Keil o
 | `project/AP/Payload.c` | `cookUploadStateOk()` also requires `!otaRestoreHold()` |
 | `project/AP/LEDC.c` | `writeSevenSegAscii()` draws `0-9 E r b -`, one character per digit |
 | `MDK_ARMv5/Project_54253.uvprojx` | `ota_backup.c/.h` added to the AP target |
-| `sim/` | A7682E file writes (`AT+CFTRANRX`, `AT+FSRENAME`), fault knobs, `tests_bk.inc` (T3-11 … T3-15, BK-06 … BK-10); R-09 and T3-02 changed to the new behaviour |
+| `qa/sim/` | A7682E file writes (`AT+CFTRANRX`, `AT+FSRENAME`), fault knobs, `tests_bk.inc` (T3-11 … T3-15, BK-06 … BK-10); R-09 and T3-02 changed to the new behaviour |
 
 ### Choices made while building [C]
 
@@ -250,7 +250,7 @@ Still about twice the budget in section 3; per memory plan rev 3 the AP image ha
 
 **Debug log:** `ota_backup.c` writes no log lines. With debug mode on, `main.c` still logs the file check result and whether the backup was verified (and the block count kept when it was not); the modem commands the backup sends appear in the GSM trace.
 
-### Simulation result (host sim, `sim/run.sh`)
+### Simulation result (host sim, `qa/sim/run.sh`)
 
 Full suite, on the tree including the SMS-command changes and the `main.c` cast fixes of 2026-12-14: **404 passed, 40 failed**. The 40 failures are exactly the 40 that fail on that tree without this feature (bench serial line F3, strategy `once` F1, nested `data` F2, and others in the 2026-12-14 report); none new. New and changed checks all pass:
 

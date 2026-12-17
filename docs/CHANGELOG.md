@@ -32,6 +32,9 @@ Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Fir
 - MQTT QoS as a runtime parameter (`qos` command, reported by `rp`). (`08985af`)
 - PB2 5 V detection on new boards for a faster display switch-off; the I2C-based detection is kept for legacy boards. (`c48b0ca`)
 - Store full: when the session store is full, new sessions are folded into the last block as an aggregate instead of overwriting data; the aggregate is published first as `CookAgg`, then the remaining blocks. Uploads go newest first. (`6985f5d`)
+- `fw` response carries the update status `st` (`queued`, `no_url`, `dl_fail`, `file_bad`, `bk_fail`, `updated`) and the running `FW`; later statuses are sent with the same `cid` at the next connection, `updated` after the reboot into the new image (cid kept across the reboot in the runtime parameters, `fw_cid`).
+- QoS by SMS: `ATEC <PIN> QOS <0|1|2>`, applied at once and stored.
+- Modem watchdog: a modem whose STATUS pin stays low for 20 s, or that answers 6 AT commands in a row with nothing, is power-cycled (PWRKEY) and the network brought up again; at most once per 10 min.
 - Host simulation of the AP firmware in `sim/` (`sim/run.sh`), with scenarios for every 1.1.4 change and the KI-01 to KI-06 re-check. (`ef47ad5`)
 
 ### Changed
@@ -45,6 +48,12 @@ Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Fir
 
 ### Fixed
 
+- Radio reset storm with no coverage or registration denied (127 `CFUN` cycles in 30 min): attach failures now use the reset budget, 2 in a row then 1 per 10 min (T10-08/09).
+- No back-off when the broker refuses the connection (65 connects in 30 min): 30/60/120/240 s back-off with the cellular link kept; an unanswered connect times out after 90 s (T10-12).
+- `pu` keepAlive range is 10..1200, the range the connection uses (was 10..86400 while `connect()` used at most 1200) (T10-03).
+- A keepAlive or persistentFlag change by `pu` takes effect on the live connection (T10-04).
+- Meta `loc` was always `"NA"` (T11-05); a whole-amp current reading (fraction byte 0) was averaged as 0 A (T11-17); CLI `meta -s` printed nothing (`%u`) (T11-12).
+- KI-01: CLBS drops to 1 try per stove-on after 3 stove-ons with no answer. KI-03: resend back-off doubles up to 320 min instead of repeating every 10 min forever.
 - `metaFreqHz` above 1 Hz is rejected (the meta interval became 0 and meta was sent on every check). (`a43be0f`)
 - UART0 send waits for transmit-ring space and for the transmission to finish before waiting for the reply. (`b90241b`)
 - Downlink commands with a nested JSON object (`"data":{...}`) are no longer dropped. (`fb22167`)
@@ -59,7 +68,7 @@ Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Fir
 
 ### Known issues / follow-up
 
-- KI-01 to KI-06 re-check (`docs/eCook3_1.1.4_KI_recheck.md`): KI-02 and KI-06 in place; KI-01 bounded to 5 CLBS calls per stove-on but repeats every stove-on where CLBS never works; KI-03 resends are rate-limited but have no lifetime cap; the KI-04 10 ms patch is not in the source; KI-05 needs a PCAP.
+- KI-01 to KI-06 re-check (`docs/eCook3_1.1.4_KI_recheck.md`): KI-01, KI-02, KI-03 and KI-06 in place; the KI-04 10 ms patch is not in the source (location unknown); KI-05 needs a PCAP.
 - Keil static stack analysis: worst case 2,404 B of the 2,560 B stack (CLI print path). Heap and stack high-water measurement is the next memory task (`docs/eCook3_1.1.4_memory_plan.md`).
 - 29 host-simulation checks fail on the current tree (`sim/results/fw_1.1.4_2026-12-16_flash_wear.txt`), open.
 

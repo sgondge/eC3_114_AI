@@ -50,9 +50,9 @@ All examples below use serial `12345678`. In the AWS IoT MQTT test client: publi
 | `ncb` | number of cooking blocks | `num_cooking_blocks` |
 | `qos` | MQTT publish QoS | `mqtt_qos` |
 
-`lb`, `rd` and others return only `cid`, `ok`, `sid`.
+`lb`, `rd` and others return only `cid`, `ok`, `sid`. `fw` also returns `st` and `FW` (section 6, `fw`).
 
-> The response is **not** sent if MQTT is not `CONNECTED` or another publish is waiting for its PUBACK. The command has still been applied — send `rp` afterwards to confirm the state.
+> Since 2026-12-17 the last command response is kept until the broker acknowledges it. If it cannot be written (MQTT not `CONNECTED`, for example during the reconnect a `keepAlive` change starts, or another publish waiting) or its `+CMQTTPUB` reports an error, it is sent again when the link is free, 3 sends in all. Only one response is kept: a newer command's response replaces an older one still waiting. `rp`/`pu`/`qos` resends carry the parameter set at the time of the resend. `fw` keeps its own resend (section 6).
 
 ## 4. Defaults (`rd` restores these)
 
@@ -77,8 +77,8 @@ All examples below use serial `12345678`. In the AWS IoT MQTT test client: publi
 
 | Option | Type accepted | Valid range / values | Notes |
 |---|---|---|---|
-| `keepAlive` | int or numeric string | 10 … 86400 | Sets `keep_alive_changed` |
-| `persistentFlag` | int or numeric string | 0, 1 | Sets `persistent_flag_changed` only if the value differs |
+| `keepAlive` | int or numeric string | 10 … 1200 (was 10 … 86400 until 2026-12-17) | AWS IoT allows at most 1200 s and the connection always used at most 1200. A value above 1200 stored by an older firmware is read as 1200. A changed value is applied on the live connection (reconnect once nothing is in flight) |
+| `persistentFlag` | int or numeric string | 0, 1 | A changed value is applied on the live connection, like `keepAlive` |
 | `payloadMode` | string | `"all"`, `"essential"` | Case-sensitive |
 | `connStrategy` | string | `"always_on"`, `"on_demand"`, `"once"` | Case-sensitive. `once` = connect once per day; falls back to default without a valid epoch |
 | `metaIntervalS` | int or numeric string | 1 … 86400 | Seconds between meta payloads |
@@ -152,7 +152,7 @@ Mixed value types (all accepted):
 | Command | Why it fails |
 |---|---|
 | `{"ty":"pu","cid":1201,"data":{"keepAlive":5}}` | Below 10 |
-| `{"ty":"pu","cid":1202,"data":{"keepAlive":90000}}` | Above 86400 |
+| `{"ty":"pu","cid":1202,"data":{"keepAlive":3600}}` | Above 1200 (since 2026-12-17) |
 | `{"ty":"pu","cid":1203,"data":{"payloadMode":"Essential"}}` | Case-sensitive |
 | `{"ty":"pu","cid":1204,"data":{"connStrategy":"daily"}}` | Not a valid strategy |
 | `{"ty":"pu","cid":1205,"data":{"persistentFlag":2}}` | Must be 0 or 1 |
@@ -167,6 +167,27 @@ Mixed value types (all accepted):
 ---
 
 ## 6. Related parameter commands
+
+### `fw` — firmware update status in the response (1.1.4, 2026-12-17)
+
+`fw` used to answer only `ok:true/false` (URL present or not). The response now carries the update status and the firmware that is running, and the device sends further responses **with the same `cid`** as the update goes on:
+
+```json
+{"cid":501,"ok":true,"sid":12345678,"st":"queued","FW":"1.1.4_cl_t1"}
+```
+
+| `st` | `ok` | When it is sent |
+|---|---|---|
+| `queued` | true | At once: URL accepted, the update waits for stove OFF |
+| `no_url` | false | At once: no URL in the command |
+| `dl_fail` | false | Download failed after 5 tries (HTTP status not 200). Sent at the next connection (next stove ON) |
+| `file_bad` | false | Downloaded file missing or incomplete. Sent at the next connection |
+| `bk_fail` | false | Backup of the stored blocks to the modem not verified, update dropped (`Er-b`). Sent at the next connection |
+| `updated` | true | First connection after the reboot into the new image; `FW` is the new version |
+
+- The update runs at stove OFF, when MQTT is not allowed, so every later status waits for the next stove ON and connection. If it cannot be sent then (another publish in flight), it is tried again in the main loop.
+- `updated` survives the reboot through one word in the runtime parameters (`fw_cid` = cid + 1, written just before the reboot into the bootloader and cleared once `updated` is written). It is sent once; an MCU reset afterwards does not repeat it.
+- If the device is reset before stove ON, a pending `dl_fail` / `file_bad` / `bk_fail` (RAM only) is lost; `updated` is not.
 
 ### `qos` — set MQTT QoS directly
 
@@ -248,7 +269,10 @@ Same two actions, for stoves that cannot be reached over MQTT. Text, any case an
 ```
 ATEC <PIN> GR      GSM reboot
 ATEC <PIN> FR      factory reset
+ATEC <PIN> QOS n   MQTT QoS n = 0, 1 or 2 (2026-12-17)
 ```
+
+`QOS` is applied as soon as the SMS is read (not at stove OFF), stored in flash, and has the same effect as the MQTT `qos` command: it sets the QoS of meta, error and response publishes; cooking data is always published with QoS 1 or 2. `QOS` with no value or a value above 2 is a bad format and the SMS is deleted. Confirm with `rp` or the debug log (`[CMD] sms QOS n applied`).
 
 - **PIN:** 6 digits, different for every stove, worked out from the serial ID and secret key. Nothing new is stored on the device. Get it with `python utilities/sms_pin.py <serial> <secret_key_hex>` (key as 32 hex digits, bytes in flash order). On a stove whose key was never programmed (all `FF`) the PIN depends on the serial only — the tool warns.
 - **Wrong PIN:** after 5 wrong PINs, SMS commands are refused until the next MCU reset (debug log `sms … locked`).
@@ -279,15 +303,18 @@ ATEC <PIN> FR      factory reset
 | 13 | SMS `ATEC <PIN> FR` with the stove off, then turn it on, then off | Read at stove ON; factory reset at OFF (as step 10) |
 | 14 | SMS `ATEC 000000 FR` five times, then the right PIN | Five `wrong PIN`, then `locked`; nothing queued; works again after an MCU reset |
 | 15 | SMS `{"ty":"fr","cid":9015}` and SMS `hello` | Both deleted, nothing runs |
+| 16 | SMS `ATEC <PIN> QOS 0` while on, then `{"ty":"rp","cid":9016}` | Within 5 min `[CMD] sms QOS 0 applied`; `rp` shows `qos:0` |
+| 17 | `{"ty":"fw","cid":9017,...}` with a good image, stove off, wait for the reboot, stove on | `st:"queued"` at once; after the reboot and connect `{"cid":9017,"ok":true,...,"st":"updated","FW":"<new>"}` |
+| 18 | `{"ty":"fw","cid":9018,"data":"https://<host>/missing.hex"}`, stove off, then on | At the next connection `{"cid":9018,"ok":false,...,"st":"dl_fail"}`; no reboot |
+| 19 | always_on, connected: `{"ty":"pu","cid":9019,"data":{"keepAlive":300}}` | Within a few seconds the device reconnects; debug log `ka/ps changed: reconnect to apply`, `AT+CMQTTCONNECT=…,300,…` |
 
 ---
 
 ## 8. Caveats found while reading the code
 
-1. **A failed `pu` can still change RAM.** Options are applied one by one into `g_params`; if a later option is invalid, the earlier ones are already set in RAM but not written to EEPROM, and the response says `ok:false` while `params` shows the half-applied values. They take effect until the next reboot. Send `rp` to roll RAM back to what's stored.
-   Example: `{"ty":"pu","cid":7001,"data":{"keepAlive":300,"numCookBlock":20}}` → `ok:false`, but `ka` is 300 in RAM.
+1. ~~A failed `pu` can still change RAM.~~ Fixed 2026-12-17: `pu` is all or nothing. If any option is rejected, or the parameters cannot be written to flash, RAM is restored, no reconnect is started, and the response is `ok:false` with the unchanged set. Example: `{"ty":"pu","cid":7001,"data":{"keepAlive":300,"numCookBlock":20}}` → `ok:false`, `ka` stays 600.
 2. ~~`metaFreqHz` above 1 Hz sets the meta interval to 0.~~ Fixed 2026-12-15: values above 1 Hz are rejected (`ok:false`, nothing changed). `0.5` → 2 s, `0.001` → 1000 s. Prefer `metaIntervalS`.
 3. **`metaFreqHz` overrides `metaIntervalS`** when both are in the same command (it is processed later).
-4. **Numeric strings go through `atoi`.** A non-numeric string becomes 0: `"qos":"abc"` is accepted as QoS 0, and `"persistentFlag":"x"` as 0. Fractional numbers are truncated (`"keepAlive":600.9` → 600).
+4. ~~Numeric strings go through `atoi`.~~ Fixed 2026-12-17: integer options take a whole JSON number or a string of digits only (`"5"`, `"-3"`). `"qos":"abc"`, `"numCookBlock":"5x"` and `"keepAlive":600.9` are rejected with `ok:false` and change nothing. Applies to `pu`, `qos` and `lb`.
 5. **`persistentFlag` with its current value** returns `ok:true` and rewrites EEPROM but does not raise `persistent_flag_changed`.
-6. **Responses are lost when not connected.** The command is applied even if the response can't be published — always confirm with `rp`.
+6. ~~Responses are lost when not connected.~~ Fixed 2026-12-17: the response is sent again (section 3). With several commands queued, only the newest unsent response is kept.

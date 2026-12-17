@@ -407,4 +407,4 @@ For the next board revision: route BQ25071 EN to an MCU GPIO (lets firmware paus
 | T18 | Battery at 3.05 V on battery, OTA reaches handover check | Handover refused (below 3.10 V), "ota blocked" logged |
 | T19 | Mains off, battery LOW/EMPTY | Stove UI, keys, storage and uploads behave normally |
 | T20 | LOCK long-press at EMPTY, with no battery (mains on), and with TS fault | `[   _]` blinks 5 s then display restores |
-| T13 | Host sim (`sim/`): feed synthetic voltage/CHG traces into `bat_task()` | All transitions in §5.2–5.4 hit, including hysteresis and debounce |
+| T13 | Host sim (`qa/sim/`): feed synthetic voltage/CHG traces into `bat_task()` | All transitions in §5.2–5.4 hit, including hysteresis and debounce |
