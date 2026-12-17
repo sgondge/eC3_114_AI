@@ -38,9 +38,20 @@ bool g_clbs_epoch_valid = false;
 static CLBSResult g_last_clbs_result = {NULL, false};
 static unsigned long g_last_clbs_call_time = 0;
 static uint8_t g_clbs_modem_attempt_count = 0;
+/* 1.1.4 (KI-01): modem power-ups in a row whose CLBS budget ran out without one answer. From
+ * CLBS_FAIL_STREAK_LOW on, 1 try per power-up instead of CLBS_MAX_MODEM_ATTEMPTS (unit in an area with no
+ * SIMCom LBS coverage); any answer restores the full budget. RAM only: no flash layout change or wear;
+ * an MCU reset (rare, battery backed) starts with the full budget again. */
+#define CLBS_FAIL_STREAK_LOW 3U
+static uint8_t g_clbs_fail_streak = 0;
+static bool g_clbs_answered = false;
 
 void resetCLBSModemAttemptCount(void) {
+    if (g_clbs_modem_attempt_count != 0U && !g_clbs_answered && g_clbs_fail_streak < 255U) {
+        g_clbs_fail_streak++;
+    }
     g_clbs_modem_attempt_count = 0;
+    g_clbs_answered = false;
 }
 
 bool gsmNetworkReadyForClbs(void) {
@@ -1078,7 +1089,7 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
         return g_last_clbs_result;
     }
 
-    if (g_clbs_modem_attempt_count >= CLBS_MAX_MODEM_ATTEMPTS) {
+    if (g_clbs_modem_attempt_count >= ((g_clbs_fail_streak >= CLBS_FAIL_STREAK_LOW) ? 1U : CLBS_MAX_MODEM_ATTEMPTS)) {
         return g_last_clbs_result;
     }
 
@@ -1124,6 +1135,8 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     if (matched >= 5 && stat == 0) {
         snprintf(coordBuffer, sizeof(coordBuffer), "%s,%s", lat, lon);
         clbs.success = true;
+        g_clbs_answered = true;
+        g_clbs_fail_streak = 0;
     } else {
         clbs.coordinates = NULL;
     }
