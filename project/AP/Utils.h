@@ -128,6 +128,8 @@ extern RuntimeParams g_params;
 
 void params_reset_to_defaults(void);
 CLBSResult extractCoordinatesFromCLBS(void);
+/** Location result used by main.c for the meta "loc" (also set by the network bring-up CLBS). */
+extern CLBSResult clbs;
 bool fetchCLBSEpochTime(void);  // Fetch CLBS epoch without cache (for epoch sync)
 ExtractResult extractCurlyBracedPayload(void);
 ParsedPayload parsePayload(const char *payload);

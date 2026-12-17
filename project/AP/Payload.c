@@ -966,6 +966,7 @@ static bool network_run_init_step(void) {
 			CLBSResult r = extractCoordinatesFromCLBS();
 			if (r.success && r.coordinates != NULL) {
 				globalPayload.devID.loc = r.coordinates;
+				clbs = r;   /* 1.1.4: main.c reset loc to "NA" while its own clbs was not yet successful */
 			}
 			if (ok && g_clbs_epoch_valid && g_clbs_epoch > 0) {
 				epoch_time = g_clbs_epoch;
