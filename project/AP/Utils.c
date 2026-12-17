@@ -12,6 +12,7 @@
 #include "RTC.h"
 #include "GPTM0.h"
 #include "dbg_log.h"
+#include "ota_commands.h"
 #include <stdio.h>
 #include <stdint.h>
 
@@ -312,6 +313,11 @@ bool mqtt_send_action_response(const char *type, int cid, bool ok, int qos)
                         g_params.send_meta_payloads ? 1 : 0,
                         g_params.num_cooking_blocks,
                         g_params.mqtt_qos);
+    }
+    if (len > 0 && type && strcmp(type, "fw") == 0) {
+        /* 1.1.4: update status and the firmware that is running */
+        len += snprintf(payload + len, payload_sz - (size_t)len, ",\"st\":\"%s\",\"FW\":\"%s\"",
+                        fwStatusName(), globalPayload.devID.FW ? globalPayload.devID.FW : "");
     }
     if (len <= 0 || (size_t)len + 2U > payload_sz) {
         free(payload);

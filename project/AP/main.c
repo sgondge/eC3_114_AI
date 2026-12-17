@@ -186,6 +186,7 @@ void fileSwitch(void) {
 					bool backupOk = (bool)(fileOk && otaBackupBeforeUpdate());
 					if (backupOk) {
 							DLOG(DC_OTA, "file complete, blocks safe, reboot to IAP");
+							fwStatusBeforeReboot();     /* 1.1.4: the new image reports "updated" for this cid */
 							dlog_drain(30);
 							updateAnimationActive = false;  // Stop animation before reboot
 							clearSevenSegDisplay();
@@ -193,6 +194,7 @@ void fileSwitch(void) {
 							BOOT_MODE = BOOT_MODE_IAP;		// enter boot mode here
 							NVIC_SystemReset();           /* Trigger reset */
 					} else {
+							fwStatusSet(fileOk ? FWST_BK_FAIL : FWST_FILE_BAD);   /* 1.1.4: reported once connected */
 							if (fileOk) {
 								DLOGE(DC_OTA, "backup not verified, update dropped, %d block(s) kept", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
 							} else {
@@ -476,6 +478,7 @@ int main() {
 				}
 				remoteResetService();   /* 1.1.4: queued "gr" / "fr", runs at stove OFF */
 				gsmWatchdog();          /* 1.1.4: power-cycle a modem that stopped answering */
+				fwStatusService();      /* 1.1.4: late "fw" status (failed update, or "updated" after the reboot) */
 				smsCommandService();    /* 1.1.4: SMS "ATEC <PIN> GR|FR", while on and network up */
 				GPTM0_ProcessEvents();
 

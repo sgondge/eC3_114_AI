@@ -77,6 +77,45 @@ static bool apply_options(const OptionSpec* specs, size_t n_specs,
     return ok;
 }
 													
+// ---------- 1.1.4: firmware update status ----------
+static const char *const fwst_name[] = { "", "queued", "no_url", "dl_fail", "file_bad", "bk_fail", "updated" };
+static uint8_t g_fw_st = FWST_NONE;
+static int g_fw_cid = 0;
+static bool g_fw_st_pending = false;
+
+const char *fwStatusName(void) {
+    return fwst_name[g_fw_st];
+}
+
+/* The update stopped before the reboot: report it with the command's cid once connected. */
+void fwStatusSet(uint8_t st) {
+    g_fw_st = st;
+    g_fw_st_pending = true;
+}
+
+/* Last step before the bootloader: the RAM is lost, so the cid goes to flash for the new image. */
+void fwStatusBeforeReboot(void) {
+    g_params.fw_cid = (uint32_t)g_fw_cid + 1U;
+    (void)Emulated_EEPROM_Write_RuntimeParams();
+}
+
+void fwStatusService(void) {
+    if (g_fw_st == FWST_NONE && g_params.fw_cid != 0U) {
+        g_fw_cid = (int)(g_params.fw_cid - 1U);       /* first boot of the new image */
+        fwStatusSet(FWST_UPDATED);
+    }
+    if (!g_fw_st_pending || currentConnState != CONNECTED || cookPublishBusy()) {
+        return;
+    }
+    if (mqtt_send_action_response("fw", g_fw_cid, (bool)(g_fw_st == FWST_QUEUED || g_fw_st == FWST_UPDATED), 1)) {
+        g_fw_st_pending = false;
+        if (g_fw_st == FWST_UPDATED) {
+            g_params.fw_cid = 0U;
+            (void)Emulated_EEPROM_Write_RuntimeParams();
+        }
+    }
+}
+
 static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)err; (void)err_sz;
     cJSON* d = data ? data : cJSON_GetObjectItemCaseSensitive(root, "data");
@@ -124,7 +163,9 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         DLOGE(DC_OTA, "fw without URL");
     }
 
-    mqtt_send_action_response("fw", cid, parsed.success, 1);
+    g_fw_cid = cid;
+    g_fw_st = parsed.success ? (uint8_t)FWST_QUEUED : (uint8_t)FWST_NO_URL;
+    g_fw_st_pending = (bool)!mqtt_send_action_response("fw", cid, parsed.success, 1);
 
     return parsed.success;
 }

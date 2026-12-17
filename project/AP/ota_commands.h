@@ -30,3 +30,12 @@ void remoteResetService(void);
  * while the stove is on and the network is up (on each stove ON, then every 5 min). The PIN is
  * per stove, from the serial ID and secret key (see utilities/sms_pin.py). No reply SMS. */
 void smsCommandService(void);
+
+/* 1.1.4: firmware update status in the "fw" response: {"cid":..,"ok":..,"sid":..,"st":"<status>","FW":"<running>"}.
+ * At the command: "queued" (ok) or "no_url". Later, with the same cid, once connected: "dl_fail", "file_bad",
+ * "bk_fail" (ok false) or, after the reboot into the new image, "updated" (ok true, FW = new version). */
+enum { FWST_NONE = 0, FWST_QUEUED, FWST_NO_URL, FWST_DL_FAIL, FWST_FILE_BAD, FWST_BK_FAIL, FWST_UPDATED };
+const char *fwStatusName(void);
+void fwStatusSet(uint8_t st);
+void fwStatusBeforeReboot(void);
+void fwStatusService(void);

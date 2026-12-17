@@ -2842,6 +2842,7 @@ void fwDownload(char data[]) {
 
     if (!success) {
         DLOGE(DC_OTA, "download failed after %d tries, last status %d", retryCount, httpStatus);
+        fwStatusSet(FWST_DL_FAIL);
         handleSyncLED(LED_OFF, 'b');        
         fileTriggered = false;
         updateTriggered = false;

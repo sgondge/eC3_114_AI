@@ -33,6 +33,9 @@ typedef struct {
 		uint32_t     iccid_fold_hi;
 		/* 1.1.4: MQTT QoS of telemetry publishes (0, 1 or 2). Set by OTA "qos" or pu key "qos". */
 		int          mqtt_qos;
+		/* 1.1.4: cid + 1 of the "fw" command whose image is being installed (0 = none). Written just before
+		 * the reboot into the bootloader; the new application reports "updated" for it, then clears it. */
+		uint32_t     fw_cid;
 } RuntimeParams;
 
 // ===== defaults =====
