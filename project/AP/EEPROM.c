@@ -814,6 +814,11 @@ ErrStatus Emulated_EEPROM_Read_RuntimeParams(void) {
         }
         pParams[i] = word_data;
     }
+    /* 1.1.4: a keepAlive above 1200 stored by an older firmware is what the connection used anyway;
+     * report and use 1200 (pu now accepts 10..1200). */
+    if (g_params.keep_alive_s > 1200) {
+        g_params.keep_alive_s = 1200;
+    }
     
     return SUCCESS;
 }

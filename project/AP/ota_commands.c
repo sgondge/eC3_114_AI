@@ -46,8 +46,18 @@ static bool json_get_bool(cJSON* node, bool* out) {
 
 static bool json_get_int(cJSON* node, int* out) {
     if (!node) return false;
-    if (cJSON_IsNumber(node)) { *out = (int)node->valuedouble; return true; }
-    if (cJSON_IsString(node) && node->valuestring) { *out = atoi(node->valuestring); return true; }
+    /* 1.1.4 (PU-02): whole numbers only. 600.9, "abc" and "5x" used to become 600, 0 and 5 and be reported ok. */
+    if (cJSON_IsNumber(node)) {
+        double d = node->valuedouble;
+        if (!(d >= -2147483647.0 && d <= 2147483647.0) || d != (double)(int)d) return false;
+        *out = (int)d; return true;
+    }
+    if (cJSON_IsString(node) && node->valuestring) {
+        char *end;
+        long v = strtol(node->valuestring, &end, 10);
+        if (end == node->valuestring || *end != '\0') return false;
+        *out = (int)v; return true;
+    }
     return false;
 }
 static bool json_get_str(cJSON* node, const char** out) {
@@ -193,9 +203,14 @@ bool persistent_flag_changed = false;
 static bool pu_apply_keepAlive(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
     if (!json_get_int(node, &v)) { snprintf(err, err_sz, "keepAlive must be int or string"); return false; }
-    if (v < 10 || v > 24*3600)   { snprintf(err, err_sz, "keepAlive must be 10..86400");   return false; }
-    g_params.keep_alive_s = v;   ((PUContext*)ctx)->changes++;
-		keep_alive_changed = true;
+    /* 1.1.4: 10..1200, the range the connection really uses (AWS IoT allows at most 1200 s). Before, up to
+     * 86400 was accepted and reported by rp while connect() silently used 1200. */
+    if (v < 10 || v > 1200)      { snprintf(err, err_sz, "keepAlive must be 10..1200");   return false; }
+    ((PUContext*)ctx)->changes++;
+    if (g_params.keep_alive_s != v) {
+        g_params.keep_alive_s = v;
+        keep_alive_changed = true;   /* applied on the live connection, Payload.c */
+    }
     return true;
 }
 
@@ -295,6 +310,11 @@ static bool command_pu(int cid, cJSON* root, cJSON* data, char* err, size_t err_
 
     PUContext ctx = {0};
     bool applied = false;
+    /* 1.1.4 (PU-01): all or nothing. Options are applied one by one, so a rejected one used to leave the
+     * earlier ones changed in RAM (not in flash) and could still trigger a reconnect for keepAlive. */
+    const RuntimeParams before = g_params;
+    const bool ka_before = keep_alive_changed;
+    const bool pf_before = persistent_flag_changed;
     bool ok = apply_options(pu_specs, sizeof(pu_specs)/sizeof(pu_specs[0]),
                             root, data, &ctx, &applied, err, err_sz);
 
@@ -303,8 +323,14 @@ static bool command_pu(int cid, cJSON* root, cJSON* data, char* err, size_t err_
  //          g_params.keep_alive_s, (int)g_params.payload_mode,
  //          (int)g_params.conn_strategy, g_params.meta_payload_interval_s);
 
-    if (ok && applied) {
-        Emulated_EEPROM_Write_RuntimeParams();
+    if (ok && applied && Emulated_EEPROM_Write_RuntimeParams() != SUCCESS) {
+        snprintf(err, err_sz, "params not stored");
+        ok = false;
+    }
+    if (!ok) {
+        g_params = before;
+        keep_alive_changed = ka_before;
+        persistent_flag_changed = pf_before;
     }
     DLOG(DC_CMD, "pu now ka=%d ps=%d pm=%d cs=%d mpi=%d ncb=%d qos=%d send c/e/m=%d/%d/%d",
          g_params.keep_alive_s, g_params.persistent_flag, (int)g_params.payload_mode,

@@ -2537,6 +2537,14 @@ void checkMQTTConnection(void) {
         return;
     }
     auxPubCheck();
+    /* 1.1.4: a pu that changed keepAlive or persistentFlag takes effect on the live connection: once
+     * nothing is in flight (its response included), reconnect. connect() clears both flags. */
+    if ((keep_alive_changed || persistent_flag_changed) && currentConnState == CONNECTED && !cookPublishBusy()) {
+        DLOG(DC_MQTT, "ka/ps changed: reconnect to apply");
+        mqttFullTeardown();
+        connDelay(2);
+        return;
+    }
     if (g_check_cook_publish) {
         int code = cookPubResult();
         if (code == 1) {

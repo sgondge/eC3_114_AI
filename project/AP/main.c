@@ -577,10 +577,10 @@ int main() {
 				
 				if( EVENT_OFF_STATUS == true )
 				{
-						if (g_params.conn_strategy == CONN_ALWAYS_ON &&
-								(!keep_alive_changed || !persistent_flag_changed))
+						/* 1.1.4: always_on keeps the link at OFF. A keepAlive / persistentFlag change no longer
+						 * waits for an OFF here: it is applied on the live connection (Payload.c). */
+						if (g_params.conn_strategy == CONN_ALWAYS_ON)
 						{
-								// Equivalent to: (void)0;
 						}
 						else
 						{
