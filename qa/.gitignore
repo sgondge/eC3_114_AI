@@ -1,0 +1,11 @@
+# runtime state of the agent (history DB, reports, caches, scratch builds)
+data/
+.tools/
+__pycache__/
+*.pyc
+
+# Tracked on purpose (review them in PRs):
+#   fwqa.toml, fwqa/, testsuites/, tests/, c_unit/, docs/, ci/
+#   generated/            regression guards, FSM golden tables, gate baseline, history tripwires
+#   sources.*.lock        exact Keil build lists (the .uvprojx files are git-ignored in this repo)
+#   map_snapshot.*.json   last real linker-map numbers, used where no Keil build exists (CI)

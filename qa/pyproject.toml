@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fwqa"
+version = "1.0.0"
+description = "Autonomous firmware testing and review agent (eCook3, Cortex-M0+)"
+requires-python = ">=3.11"          # tomllib
+dependencies = ["pytest>=7"]
+
+[project.optional-dependencies]
+ci = ["ziglang"]                    # host C compiler for the Unity-style unit tests where gcc/clang is not installed
+
+[project.scripts]
+fwqa = "fwqa.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fwqa*"]
+
+[tool.setuptools.package-data]
+fwqa = ["db/schema.sql"]

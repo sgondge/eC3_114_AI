@@ -1,0 +1,262 @@
+[
+ {
+  "id": "B-01",
+  "title": "Modem that powers itself off is never powered on again",
+  "severity": "critical",
+  "status": "open",
+  "category": "connectivity",
+  "root_cause": "Nothing calls GSMpoweron() when STATUS (PB6) is low outside factory / gr",
+  "fix_direction": "Check isGSMpoweredUp() in the main loop; power on and NETWORK_INIT",
+  "linked_tests": [
+   "T10-14"
+  ]
+ },
+ {
+  "id": "B-02",
+  "title": "Radio reset storm without coverage (CFUN every ~14 s)",
+  "severity": "critical",
+  "status": "open",
+  "category": "connectivity",
+  "root_cause": "network_on_attach_failed() resets after a single failed CGATT?/CREG?",
+  "fix_direction": "Poll 60-120 s before a reset; respect NETWORK_RADIO_RESET_MAX; growing back-off",
+  "linked_tests": [
+   "T10-08",
+   "T10-09"
+  ]
+ },
+ {
+  "id": "B-03",
+  "title": "No back-off when the broker refuses the connection",
+  "severity": "high",
+  "status": "open",
+  "category": "connectivity",
+  "root_cause": "+CMQTTCONNECT: 0,<err> goes straight to NETWORK_INIT",
+  "fix_direction": "Exponential back-off; stop until next ON after ~5 auth failures",
+  "linked_tests": [
+   "T10-12"
+  ]
+ },
+ {
+  "id": "B-04",
+  "title": "Strategy once uploads nothing unless meta is due",
+  "severity": "high",
+  "status": "fixed",
+  "category": "connectivity",
+  "root_cause": "CONN_ONCE left PAYLOAD_IDLE only when metaPayloadDue()",
+  "fix_direction": "fixed in bfd32f1",
+  "linked_tests": [
+   "R-11",
+   "T4-04",
+   "T8-05",
+   "T8-10"
+  ]
+ },
+ {
+  "id": "B-05",
+  "title": "Sessions cooked before the first network time carry uptime timestamps",
+  "severity": "high",
+  "status": "wontfix",
+  "decision": "2026-12-17 Sagar: by design since 1.1.3; tsf was assessment-only. T10-13/T10-15 now check device-time onT is published",
+  "category": "publishing",
+  "root_cause": "closeSession() stores device_time without an epoch; never converted",
+  "fix_direction": "Convert records with onT < MIN_VALID_EPOCH when the epoch arrives",
+  "linked_tests": [
+   "T10-13",
+   "T10-15"
+  ]
+ },
+ {
+  "id": "B-06",
+  "title": "Session-count page erased ~1.5x per session (flash wear)",
+  "severity": "high",
+  "status": "open",
+  "category": "storage",
+  "root_cause": "Count rewritten by page erase on every append/delete",
+  "fix_direction": "Ring store with lazy erase (bd1e7b3) - verify with the wear scenarios",
+  "linked_tests": [
+   "T11-03"
+  ]
+ },
+ {
+  "id": "B-07",
+  "title": "Bench line writes a literal serial on every boot",
+  "severity": "critical",
+  "status": "open",
+  "category": "configuration",
+  "root_cause": "Emulated_EEPROM_Write_Serial_ID(298851081) in eCooker_Configuration()",
+  "fix_direction": "Remove before any non-bench build",
+  "linked_tests": [
+   "T1-18",
+   "T11-04"
+  ],
+  "linked_rules": [
+   "FW-HARDCODED-SERIAL"
+  ]
+ },
+ {
+  "id": "B-08",
+  "title": "Commands with a nested data object dropped",
+  "severity": "medium",
+  "status": "fixed",
+  "category": "connectivity",
+  "root_cause": "UART0_msg_feed() framed flat objects only",
+  "fix_direction": "fixed in fb22167",
+  "linked_tests": [
+   "T7-00"
+  ]
+ },
+ {
+  "id": "B-09",
+  "title": "Meta location always \"NA\"",
+  "severity": "medium",
+  "status": "open",
+  "category": "publishing",
+  "root_cause": "main.c resets loc every loop until its own CLBS poll succeeds",
+  "fix_direction": "Drop the reset or reuse the network-init CLBS result",
+  "linked_tests": [
+   "T11-05"
+  ]
+ },
+ {
+  "id": "B-10",
+  "title": "always_on: pu of keepAlive or persistentFlag alone not applied",
+  "severity": "medium",
+  "status": "open",
+  "category": "connectivity",
+  "root_cause": "(!keep_alive_changed || !persistent_flag_changed)",
+  "fix_direction": "Use &&",
+  "linked_tests": [
+   "T10-04"
+  ],
+  "linked_rules": [
+   "FW-NEGATED-OR"
+  ]
+ },
+ {
+  "id": "B-11",
+  "title": "on_demand keeps MQTT up for the whole on-period",
+  "severity": "medium",
+  "status": "wontfix",
+  "decision": "2026-12-17 Sagar: intended. on_demand stays connected while the stove is on, closes at OFF. T10-05 now checks that",
+  "category": "connectivity",
+  "root_cause": "Teardown only at stove OFF",
+  "fix_direction": "Tear down after PAYLOAD_DONE or update the spec",
+  "linked_tests": [
+   "T10-05"
+  ]
+ },
+ {
+  "id": "B-12",
+  "title": "Session in progress lost at an MCU reset",
+  "severity": "medium",
+  "status": "open",
+  "category": "storage",
+  "root_cause": "Open session lives in RAM only",
+  "fix_direction": "Provisional record or periodic checkpoint",
+  "linked_tests": [
+   "T9-17"
+  ]
+ },
+ {
+  "id": "B-13",
+  "title": "metaFreqHz above 1 Hz accepted",
+  "severity": "medium",
+  "status": "fixed",
+  "category": "connectivity",
+  "root_cause": "No upper bound",
+  "fix_direction": "fixed in a43be0f",
+  "linked_tests": [
+   "T7-15"
+  ]
+ },
+ {
+  "id": "B-14",
+  "title": "keepAlive above 1200 s reported but clamped",
+  "severity": "low",
+  "status": "open",
+  "category": "connectivity",
+  "root_cause": "connect() clamps to 1200",
+  "fix_direction": "Reject > 1200 in pu or use the value",
+  "linked_tests": [
+   "T10-03"
+  ]
+ },
+ {
+  "id": "B-15",
+  "title": "Exactly n.00 A read as 0 A",
+  "severity": "low",
+  "status": "open",
+  "category": "measurement",
+  "root_cause": "Only the fraction byte I2C_Rx_Data[5] is tested",
+  "fix_direction": "Test both bytes",
+  "linked_tests": [
+   "T11-17"
+  ]
+ },
+ {
+  "id": "B-16",
+  "title": "CLI meta -s prints an empty line",
+  "severity": "low",
+  "status": "open",
+  "category": "retrieval",
+  "root_cause": "No %u in the CLI printf",
+  "fix_direction": "%d or add %u",
+  "linked_tests": [
+   "T11-12"
+  ]
+ },
+ {
+  "id": "B-N1",
+  "title": "Update can start the bootloader on an empty battery without mains",
+  "severity": "critical",
+  "status": "open",
+  "category": "power",
+  "root_cause": "No battery/mains gate in the update path",
+  "fix_direction": "Require mains or battery above the low threshold before backup and hand-off",
+  "linked_tests": [
+   "PWR-01"
+  ]
+ },
+ {
+  "id": "B-N2",
+  "title": "Touch keys 9 and BOOST disabled",
+  "severity": "critical",
+  "status": "open",
+  "category": "stove-usage",
+  "root_cause": "KEY12_EN / KEY13_EN = 0 in ht32_touchkey_conf.h",
+  "fix_direction": "Restore to 1 unless bench-only",
+  "linked_tests": [
+   "CFG-01"
+  ],
+  "linked_rules": [
+   "fsm:event-key-disabled"
+  ]
+ },
+ {
+  "id": "B-N3",
+  "title": "Dual stove 2 h shut-off leaves plate id 3 on the right board",
+  "severity": "high",
+  "status": "needs-bench",
+  "category": "safety",
+  "root_cause": "checkShutoff() sets I2C1_Tx_Data[0] = 3; other paths use 1",
+  "fix_direction": "Use 1; confirm on a dual stove",
+  "linked_tests": [
+   "STP-02"
+  ],
+  "linked_rules": [
+   "FW-TX-ID-MISMATCH"
+  ]
+ },
+ {
+  "id": "B-N4",
+  "title": "SMS that arrive before the first 1.1.4 sweep are never read",
+  "severity": "medium",
+  "status": "open",
+  "category": "sms",
+  "root_cause": "CPMS factory default SM; the sweep reads ME only",
+  "fix_direction": "Sweep SM once or set CPMS at network init",
+  "linked_tests": [
+   "SMS-08"
+  ]
+ }
+]

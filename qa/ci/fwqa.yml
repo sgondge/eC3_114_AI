@@ -1,0 +1,70 @@
+# GitHub Actions template. Copy to .github/workflows/fwqa.yml to enable.
+# Two jobs: a fast gate on every push/PR (any OS) and a Linux job that also runs the host simulator and collects coverage.
+name: fwqa
+
+on:
+  push:
+    branches: [main, "fw_*"]
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"          # nightly: full run incl. external analysers and long traces
+  workflow_dispatch:
+
+concurrency:
+  group: fwqa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                 # history mining (fix-commit tripwires) needs the log
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc gcc-multilib qemu-user cppcheck lcov
+          pip install pytest
+      - name: Restore history database
+        # the DB is what makes new/fixed/flaky/reopened meaningful: persist it between runs (cache keyed by run, restored by prefix)
+        uses: actions/cache@v4
+        with:
+          path: qa/data/fwqa.sqlite
+          key: fwqa-db-${{ github.run_id }}
+          restore-keys: fwqa-db-
+      - name: Environment check
+        working-directory: qa
+        run: python -m fwqa doctor
+      - name: Run the agent (analysis, FSM validation, generated + hand written tests, host C tests, simulator)
+        working-directory: qa
+        run: python -m fwqa run --trigger ci --external --fail-on-new HIGH
+      - name: Upload reports and history DB
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fwqa-reports-${{ github.run_number }}
+          path: |
+            qa/data/reports/
+            qa/data/fwqa.sqlite
+          retention-days: 30
+      - name: Publish summary
+        if: always()
+        run: cat qa/data/reports/latest.md >> "$GITHUB_STEP_SUMMARY"
+
+  changed-only:
+    # Quick feedback on PRs: only tests related to the changed files plus everything that failed last time.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pytest ziglang
+      - working-directory: qa
+        run: python -m fwqa run --changed --no-sim --trigger pr --fail-on-new HIGH

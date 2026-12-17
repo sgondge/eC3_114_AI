@@ -1,0 +1,31 @@
+{
+ "fsm": "payload",
+ "init": "PAYLOAD_IDLE",
+ "safe": "PAYLOAD_IDLE",
+ "states": [
+  "PAYLOAD_IDLE",
+  "PAYLOAD_SEND_24HRS",
+  "PAYLOAD_SEND_ERRORS",
+  "PAYLOAD_SEND_SESSIONS",
+  "PAYLOAD_DONE"
+ ],
+ "state_values": {
+  "PAYLOAD_IDLE": 0,
+  "PAYLOAD_SEND_24HRS": 1,
+  "PAYLOAD_SEND_ERRORS": 2,
+  "PAYLOAD_SEND_SESSIONS": 3,
+  "PAYLOAD_DONE": 4
+ },
+ "transitions": [
+  "PAYLOAD_DONE|(async)|PAYLOAD_IDLE|any",
+  "PAYLOAD_DONE|(async)|PAYLOAD_IDLE|guarded",
+  "PAYLOAD_IDLE|(async)|PAYLOAD_SEND_24HRS|guarded",
+  "PAYLOAD_SEND_24HRS|(async)|PAYLOAD_IDLE|any",
+  "PAYLOAD_SEND_24HRS|(async)|PAYLOAD_IDLE|guarded",
+  "PAYLOAD_SEND_24HRS|(async)|PAYLOAD_SEND_ERRORS|guarded",
+  "PAYLOAD_SEND_ERRORS|(async)|PAYLOAD_IDLE|any",
+  "PAYLOAD_SEND_ERRORS|(async)|PAYLOAD_SEND_SESSIONS|guarded",
+  "PAYLOAD_SEND_SESSIONS|(async)|PAYLOAD_DONE|guarded",
+  "PAYLOAD_SEND_SESSIONS|(async)|PAYLOAD_IDLE|any"
+ ]
+}

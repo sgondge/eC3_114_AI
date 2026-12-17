@@ -1,0 +1,67 @@
+[
+ {
+  "sha": "a43be0f05608eb1d94f3b7c57ffd2124224fa639",
+  "subject": "fix(ota): reject metaFreqHz above 1 Hz",
+  "date": "2026-12-15",
+  "files": {
+   "project/AP/ota_commands.c": [
+    "if (!(hz > 0.0 && hz <= 1.0)) { snprintf(err, err_sz, \"metaFreqHz must be (0,1]\"); return false; }",
+    "double interval_s = (1.0 / hz) + 0.5;",
+    "if (interval_s > (double)(24*3600)) interval_s = (double)(24*3600); /* same limit as metaIntervalS */",
+    "g_params.meta_payload_interval_s = (int)interval_s;"
+   ]
+  }
+ },
+ {
+  "sha": "fb22167e7b9cca47b414d77aa038ca7928fe0550",
+  "subject": "fix(uart0): accept nested JSON objects in downlink commands",
+  "date": "2026-12-15",
+  "files": {
+   "utilities/UART0.c": [
+    "static u8 uart0_msg_depth = 0; /* 1.1.4: brace depth of the object being captured */",
+    "static u8 uart0_msg_str = 0; /* bit0: inside a JSON string, bit1: previous byte was a backslash */",
+    "static u8 uart0_msg_prev = 0;",
+    "#define UART0_MSG_DEPTH_MAX 8u",
+    "if (!uart0_msg_in) {",
+    "uart0_msg_prev = b;",
+    "if (b != '{') {",
+    "uart0_msg_depth = 0;",
+    "uart0_msg_str = 0;",
+    "} else if (!(uart0_msg_str & 1u) && uart0_msg_prev == '\\n' && b == '+') {",
+    "uart0_msg_in = 0;",
+    "uart0_msg_prev = b;",
+    "uart0_msg_prev = b;",
+    "if (uart0_msg_str & 1u) {",
+    "if (uart0_msg_str & 2u) {",
+    "uart0_msg_str = 1u; /* escaped character */",
+    "} else if (b == '\\\\') {",
+    "uart0_msg_str = 3u;",
+    "} else if (b == '\"') {",
+    "uart0_msg_str = 0u;",
+    "if (b == '\"') {",
+    "uart0_msg_str = 1u;",
+    "if (b == '{') {",
+    "if (++uart0_msg_depth > UART0_MSG_DEPTH_MAX) {",
+    "uart0_msg_in = 0;"
+   ]
+  }
+ },
+ {
+  "sha": "b90241b18204a74381ec640026af7ee1bc7b3e10",
+  "subject": "fix(uart0): wait for transmit-ring space and for TX to drain",
+  "date": "2026-12-15",
+  "files": {
+   "utilities/UART0.c": [
+    "return UART0_BUF_SIZE - (int)(*(volatile u16 *)&txd_comm0.cnt);",
+    "extern vu32 bftm0_ct;",
+    "uint32_t tx_start = bftm0_ct;",
+    "while ((*(volatile u16 *)&txd_comm0.cnt != 0U) && ((bftm0_ct - tx_start) < 120U)) {"
+   ],
+   "utilities/UART0.h": [
+    "volatile u16 write_pt;",
+    "volatile u16 read_pt;",
+    "volatile u16 cnt;"
+   ]
+  }
+ }
+]

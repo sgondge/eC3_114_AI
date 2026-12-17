@@ -1,0 +1,83 @@
+# ecook3qa: simulation-based firmware QA agent (qa/ecook3qa, scenarios in qa/sim).
+# Kept in qa/ci/ next to fwqa.yml. GitHub Actions only runs workflow files that are in .github/workflows/ at the
+# repository root, so to turn it on copy it there:  mkdir -p .github/workflows && cp qa/ci/ecook3qa.yml .github/workflows/
+name: eCook3 firmware QA (ecook3qa)
+
+on:
+  push:
+    branches: [fw_1.1.4, main]
+    paths: ["project/**", "utilities/**", "qa/**", ".github/workflows/ecook3qa.yml"]
+  pull_request:
+    paths: ["project/**", "utilities/**", "qa/**"]
+  schedule:
+    - cron: "17 20 * * *"            # nightly full run (01:47 IST)
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "full or impacted"
+        default: "full"
+
+concurrency:
+  group: ecook3qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                       # history: change impact and fix-commit regression checks
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-multilib cppcheck clang-tidy qemu-user python3-pytest
+          sudo sysctl -w vm.mmap_min_addr=0 || echo "page 0 not mappable: the agent falls back to qemu-i386"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      # The SQLite history and the last tested source snapshot live in the Actions cache: each run restores the
+      # newest one for this branch.
+      - name: Restore QA history
+        uses: actions/cache@v4
+        with:
+          path: |
+            qa/data/ecook3qa/qa.sqlite
+            qa/data/ecook3qa/baseline/
+          key: ecook3qa-db-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ecook3qa-db-${{ github.ref_name }}-
+            ecook3qa-db-fw_1.1.4-
+
+      - name: Agent unit tests
+        working-directory: qa
+        run: python -m pytest -q -p no:cacheprovider tests/ecook3qa/test_agent.py
+
+      - name: QA run
+        working-directory: qa
+        run: |
+          SCOPE=impacted
+          if [ "${{ github.event_name }}" = "schedule" ]; then SCOPE=full; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then SCOPE="${{ github.event.inputs.scope }}"; fi
+          python -m ecook3qa all --trigger ci --scope "$SCOPE" --fail-on new
+
+      - name: Report to the job summary
+        if: always()
+        run: |
+          [ -f qa/data/ecook3qa/reports/latest.md ] && cat qa/data/ecook3qa/reports/latest.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecook3qa-report-${{ github.run_number }}
+          path: |
+            qa/data/ecook3qa/reports/run-*/
+            qa/data/ecook3qa/reports/latest.*
+            qa/generated/ecook3qa/
+            qa/regression_set.json
+          retention-days: 30

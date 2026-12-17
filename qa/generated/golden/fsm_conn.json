@@ -1,0 +1,53 @@
+{
+ "fsm": "conn",
+ "init": "DISCONNECTED",
+ "safe": "DISCONNECTED",
+ "states": [
+  "DISCONNECTED",
+  "NETWORK_INIT",
+  "NETWORK_READY",
+  "CONNECTING",
+  "CONNECTED",
+  "DISCONNECTING"
+ ],
+ "state_values": {
+  "DISCONNECTED": 0,
+  "NETWORK_INIT": 1,
+  "NETWORK_READY": 2,
+  "CONNECTING": 3,
+  "CONNECTED": 4,
+  "DISCONNECTING": 5
+ },
+ "transitions": [
+  "CONNECTED|(async)|CONNECTING|any",
+  "CONNECTED|(async)|DISCONNECTED|any",
+  "CONNECTED|(async)|DISCONNECTED|guarded",
+  "CONNECTED|(async)|DISCONNECTING|guarded",
+  "CONNECTED|(async)|NETWORK_READY|any",
+  "CONNECTED|(async)|NETWORK_READY|guarded",
+  "CONNECTING|(async)|CONNECTED|any",
+  "CONNECTING|(async)|CONNECTED|guarded",
+  "CONNECTING|(async)|DISCONNECTED|any",
+  "CONNECTING|(async)|DISCONNECTED|guarded",
+  "CONNECTING|(async)|NETWORK_INIT|guarded",
+  "CONNECTING|(async)|NETWORK_READY|any",
+  "DISCONNECTED|(async)|CONNECTED|any",
+  "DISCONNECTED|(async)|CONNECTING|any",
+  "DISCONNECTED|(async)|NETWORK_INIT|guarded",
+  "DISCONNECTED|(async)|NETWORK_READY|any",
+  "DISCONNECTING|(async)|CONNECTED|any",
+  "DISCONNECTING|(async)|CONNECTING|any",
+  "DISCONNECTING|(async)|DISCONNECTED|any",
+  "DISCONNECTING|(async)|NETWORK_READY|any",
+  "NETWORK_INIT|(async)|CONNECTED|any",
+  "NETWORK_INIT|(async)|CONNECTING|any",
+  "NETWORK_INIT|(async)|DISCONNECTED|any",
+  "NETWORK_INIT|(async)|DISCONNECTED|guarded",
+  "NETWORK_INIT|(async)|NETWORK_READY|any",
+  "NETWORK_READY|(async)|CONNECTED|any",
+  "NETWORK_READY|(async)|CONNECTING|any",
+  "NETWORK_READY|(async)|CONNECTING|guarded",
+  "NETWORK_READY|(async)|DISCONNECTED|any",
+  "NETWORK_READY|(async)|DISCONNECTED|guarded"
+ ]
+}

@@ -1,0 +1,35 @@
+{
+  "_comment": "Settings for qa/autotest/autotest.py. Paths are relative to the repository root.",
+  "watch": {
+    "dirs": {
+      "project/AP": "AP",
+      "project/IAP": "IAP",
+      "utilities": "shared",
+      "qa/sim": "sim"
+    },
+    "extensions": [".c", ".h", ".inc", ".s"],
+    "ignore": ["qa/sim/results", "qa/sim/stubs/cJSON_LICENSE"],
+    "poll_seconds": 3,
+    "settle_seconds": 10,
+    "max_settle_seconds": 120
+  },
+  "fwqa": {
+    "enabled": true,
+    "run_on": ["AP", "IAP", "shared"],
+    "args": ["run", "--changed", "--no-sim", "--trigger", "auto", "--quiet"],
+    "timeout_seconds": 1800
+  },
+  "ecook3qa": {
+    "enabled": "auto",
+    "run_on": ["AP", "shared", "sim"],
+    "wsl_distro": "",
+    "scope": "impacted",
+    "full_every_hours": 24,
+    "extra_args": [],
+    "timeout_seconds": 7200
+  },
+  "notify": {
+    "toast": true,
+    "only_on_problems": false
+  }
+}

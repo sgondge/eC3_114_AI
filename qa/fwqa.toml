@@ -1,0 +1,155 @@
+# fwqa configuration for the eCook3 firmware (HT32F54253, Cortex-M0+, 16 KB SRAM, 128 KB flash)
+# Everything project specific lives here; the Python package itself is firmware agnostic.
+
+[project]
+name = "eCook3"
+root = ".."                      # firmware repository root, relative to this file
+version_file = "project/AP/Utils.h"
+
+[paths]
+data = "data"
+database = "fwqa.sqlite"
+reports = "data/reports"
+generated = "generated"
+
+[tools]
+# cppcheck = "C:/Program Files/Cppcheck/cppcheck.exe"   # auto-detected when omitted
+# clang-tidy = "..."                                     # optional
+# lcov = "..."                                           # optional (coverage on Linux/CI)
+
+# ---------------------------------------------------------------------------------------------------
+# Build targets. Sources come from the Keil project so the agent analyses exactly what is built.
+# ---------------------------------------------------------------------------------------------------
+[[target]]
+name = "AP"
+description = "Application firmware (FSM, UI, power boards, GSM/MQTT, OTA, session store)"
+uvprojx = "MDK_ARMv5/Project_54253.uvprojx"
+extra_sources = ["project/AP/iap_handler.c", "utilities/common/memory_utils.c", "utilities/common/ring_buffer.c"]
+header_globs = ["project/AP/*.h", "utilities/*.h", "utilities/common/*.h", "utilities/middleware/*.h"]
+map_file = "MDK_ARMv5/HT32/54253/List/HT32.map"
+
+[[target]]
+name = "IAP"
+description = "In-application-programming bootloader (12 KB). Must stay as fielded."
+uvprojx = "MDK_ARMv5/IAP.uvprojx"
+header_globs = ["project/IAP/*.h"]
+
+[analysis]
+exclude = ["library/*", "*/system_ht32*"]
+bug_min_severity = "HIGH"          # findings at or above this open a Bug record automatically
+# Names that are only referenced from vendor startup code / linker scripts, never reported as dead
+entry_points = ["main", "Reset_Handler", "SystemInit", "HardFault_Handler"]
+# Blocking APIs that must never run in interrupt context (matched against the ISR call graph)
+blocking_apis = ["delay", "Delay", "delay_ms", "sendToGSMAndPrintResponse", "sendToGSM", "printf", "sim_printf",
+                 "GPTM0_ProcessEvents", "fotaUpdate", "connect", "gracefulDisconnect"]
+# Calls whose return value is a success/fail signal and must not be dropped
+fallible_name_regex = "(?i)(erase|program|flash|write|read|save|store|send|connect|publish|download|verify|backup|restore|init|open)"
+fallible_min_severity = "LOW"
+# Tick/time variables and their units. Used for wrap-around and overflow rules.
+# Edges in the static call graph that cannot be taken from interrupt context because they depend on the
+# argument or state. The interrupt handlers only ever call enterState(STATE_COOKING) from a running countdown, so
+# the branches of enterState() that run for newState == STATE_ONOFF / STATE_FACTORY or previousState == ONOFF are
+# infeasible there. Without this, every handler "is in interrupt context" through enterState -> fotaUpdate ->
+# GPTM0_ProcessEvents -> handleEvent, and the concurrency rules drown in false positives.
+isr_prune_edges = [
+    "enterState->fotaUpdate",
+    "enterState->factoryConnHold",
+    "enterState->cookUploadStoveOff",
+    "enterState->TKL_LowPowerExit",
+    "enterState->networkAllowFplmnAfterStoveOn",
+    "enterState->TouchFunction_ResetFactoryLPanHold",
+    "enterState->TouchFunction_ResetFactoryRPanHold",
+]
+# Flash driver entry points (HT32 FLASH_xxx API); used to find code that touches flash from interrupt context
+flash_api_regex = '\bFLASH_(?:ErasePage|ProgramWordData|MassErase|ProgramWord)\w*\s*\(|\bFLASH_\w*(?:Erase|Program)\w*\s*\('
+# Application stack size in bytes (from the linker map, startup STACK section)
+stack_bytes = 2560
+
+[analysis.timebase]
+ms = ["bftm0_ct", "gptm0_ct", "g_bk_next", "wdt_feed_counter"]
+sec = ["device_time", "epoch_time", "mono_time", "g_clbs_epoch", "last_devt"]
+
+# ---------------------------------------------------------------------------------------------------
+# State machines to extract and validate.
+# ---------------------------------------------------------------------------------------------------
+[fsm_defaults]
+# Where an event enumerator is actually *produced*: the touch task writes `touchkey = EVENT_X`, and code can pass an
+# event straight to the dispatcher. An event with no producer can never reach its handler.
+event_producer_regex = [
+    '(?:touchkey|scanKey)\s*=\s*(EVENT_\w+)',
+    '\bhandleEvent\s*\(\s*(EVENT_\w+)',
+]
+
+[[fsm]]
+name = "ui"
+description = "Stove UI / operating state machine (FSM.c)"
+target = "AP"
+state_enum = "State"
+event_enum = "Event"
+state_var = "currentState"
+init_state = "STATE_ONOFF"
+safe_state = "STATE_ONOFF"                 # every state must be able to reach this (power off)
+transition_funcs = ["enterState"]
+previous_vars = ["previousState"]
+dispatch_func = "handleEvent"
+event_map_func = "getEventFromInput"
+event_direct_funcs = ["handleEvent", "fw_key"]
+state_name_func = "fsmStateName"
+
+[[fsm]]
+name = "conn"
+description = "Cloud connection state machine (Payload.c)"
+target = "AP"
+state_enum = "ConnState"
+state_var = "currentConnState"
+init_state = "DISCONNECTED"
+safe_state = "DISCONNECTED"
+transition_funcs = ["enterConnState"]
+assign = true
+state_name_func = "connStateName"
+
+[[fsm]]
+name = "payload"
+description = "Payload upload sequencer (Payload.c)"
+target = "AP"
+state_enum = "PayloadFSMState"
+state_var = "payloadState"
+init_state = "PAYLOAD_IDLE"
+safe_state = "PAYLOAD_IDLE"
+transition_funcs = []
+assign = true
+optional = true
+
+# ---------------------------------------------------------------------------------------------------
+# Test execution
+# ---------------------------------------------------------------------------------------------------
+[testing]
+workers = 4
+timeout_s = 600
+retries = 1                         # extra attempts for failed tests; pass-after-retry = flaky
+suites = ["testsuites", "generated", "tests"]
+history_priority_window = 20        # runs considered when prioritising
+
+[testing.sim]
+enabled = "auto"                    # auto | true | false  (needs Linux, bash and gcc-multilib; see docs/CI_CD.md)
+dir = "qa/sim"
+import_results = "qa/sim/results/*.txt"   # ingest results produced elsewhere (Linux CI) into the history
+
+[testing.hostc]
+enabled = "auto"
+dir = "c_unit"
+
+# ---------------------------------------------------------------------------------------------------
+# Runtime monitoring thresholds (RAM 16 KB, heap 6 KB per startup file, see docs/..._memory_plan.md)
+# ---------------------------------------------------------------------------------------------------
+[monitor]
+ram_total = 16384
+flash_total = 131072
+ram_warn_pct = 95                  # share of SRAM claimed by data + heap + stack reservations (the linker script hands out all of it)
+ram_fail_pct = 99.5                # i.e. fewer than ~80 bytes left unallocated
+flash_warn_pct = 90
+flash_fail_pct = 98
+stack_warn_pct = 75
+leak_slope_bytes_per_hour = 8
+task_overrun_factor = 1.5
+starvation_gap_ms = 2000

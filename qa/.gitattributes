@@ -1,0 +1,12 @@
+# Text files used by the Linux tools (WSL2, CI) keep LF line endings on Windows checkouts.
+*.py   text eol=lf
+*.sh   text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yml  text eol=lf
+*.md   text eol=lf
+*.ini  text eol=lf
+*.sqlite binary
+*.exe    binary
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf

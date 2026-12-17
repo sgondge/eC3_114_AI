@@ -1,0 +1,117 @@
+{
+  "firmware_root": "..",
+  "data_dir": "data/ecook3qa",
+  "generated_dir": "generated/ecook3qa",
+  "sources": {
+    "ap_dir": "project/AP",
+    "extra_files": [
+      "utilities/UART0.c"
+    ],
+    "exclude": [
+      "ht32f5xxxx_01_it.c",
+      "system_ht32f5xxxx_09.c"
+    ]
+  },
+  "sim": {
+    "dir": "qa/sim",
+    "build_script": "qa/sim/build.sh",
+    "scenario_timeout_s": 900,
+    "workers": 0,
+    "retries": 1,
+    "baseline_flag": "-DVARIANT_BASELINE"
+  },
+  "priorities": {
+    "P1_prefixes": [
+      "R-",
+      "T1-",
+      "T2-",
+      "T3-",
+      "T5-",
+      "T6-",
+      "T8-",
+      "T9-",
+      "BK-",
+      "STP-",
+      "BAT-",
+      "SMS-0",
+      "KI-"
+    ],
+    "P3_prefixes": [
+      "DBG-"
+    ]
+  },
+  "fsm": {
+    "header": "project/AP/FSM.h",
+    "source": "project/AP/FSM.c",
+    "state_enum": "State",
+    "event_enum": "Event",
+    "state_var": "currentState",
+    "dispatch_function": "handleEvent",
+    "transition_function": "enterState",
+    "initial_state": "STATE_ONOFF",
+    "off_state": "STATE_ONOFF",
+    "off_event": "EVENT_ONOFF_KEY",
+    "key_events_from_touch": {
+      "first_event_value": 0,
+      "last_event_value": 17,
+      "touch_conf": "project/AP/ht32_touchkey_conf.h"
+    },
+    "child_lock_states": [
+      "STATE_LOCK"
+    ],
+    "input_map_function": "getEventFromInput"
+  },
+  "static": {
+    "cppcheck": true,
+    "gcc_warnings": true,
+    "clang_tidy": true,
+    "clang_tidy_checks": "-*,clang-analyzer-core.*,clang-analyzer-unix.Malloc,clang-analyzer-deadcode.DeadStores,bugprone-sizeof-expression,bugprone-suspicious-memset-usage,bugprone-signed-char-misuse,bugprone-macro-parentheses,bugprone-integer-division,cert-err34-c",
+    "defines": [
+      "USE_HT32_DRIVER",
+      "USE_HT32F54253_SK",
+      "USE_HT32F54243_53",
+      "USE_MEM_HT32F54253",
+      "USE_HT32_CHIP=20",
+      "USE_LIBCFG_RAM_SIZE=0x4000",
+      "SIM_HOST"
+    ],
+    "include_dirs": [
+      "qa/sim/stubs",
+      "qa/sim",
+      ".",
+      "library",
+      "library/Device/Holtek/HT32F5xxxx/Include",
+      "library/HT32F5xxxx_Driver/inc",
+      "library/HT32_TouchKey_Library/inc",
+      "utilities",
+      "utilities/common",
+      "project/AP"
+    ]
+  },
+  "monitor": {
+    "max_stall_ms_warn": 2000,
+    "max_stall_ms_fail": 10000,
+    "stack_frame_warn_bytes": 256,
+    "ram_bytes": 16384,
+    "flash_ap_bytes": 86016,
+    "keil_dirs": [
+      "MDK_ARMv5"
+    ]
+  },
+  "watch": {
+    "poll_s": 30,
+    "full_run_every_h": 24
+  },
+  "variants": {
+    "bench-serial-off": {
+      "description": "working tree with the bench-only literal serial write disabled, so it does not mask the rest",
+      "patches": [
+        {
+          "file": "project/AP/eCooker.c",
+          "find": "Emulated_EEPROM_Write_Serial_ID(298851081);",
+          "replace": "/* bench serial line disabled by the ecook3qa variant */"
+        }
+      ]
+    }
+  }
+}

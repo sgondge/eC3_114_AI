@@ -1,0 +1,308 @@
+[
+ {
+  "kind": "history-gap",
+  "target": "bfd32f19:project/AP/TouchFunction.c:DeepSleepMode_Configuration",
+  "test_id": "GEN-FIX-DeepSleepMode_Configuration",
+  "title": "Fix bfd32f19 (fix(conn): make the \"once\" strategy one completed upload per) has no test",
+  "todo": "Reproduce the defect fixed by commit bfd32f19 \"fix(conn): make the \"once\" strategy one completed upload per UTC day\" through DeepSleepMode_Configuration() and assert the fixed behaviour.",
+  "context": "git show bfd32f19",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_DeepSleepMode_Configuration.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "fa176272:project/AP/Payload.c:auxKindName",
+  "test_id": "GEN-FIX-auxKindName",
+  "title": "Fix fa176272 (fix(mqtt): confirm each publish by its own +CMQTTPUB and add) has no test",
+  "todo": "Reproduce the defect fixed by commit fa176272 \"fix(mqtt): confirm each publish by its own +CMQTTPUB and add message id\" through auxKindName() and assert the fixed behaviour.",
+  "context": "git show fa176272",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_auxKindName.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "fa176272:project/AP/Payload.c:freeErr",
+  "test_id": "GEN-FIX-freeErr",
+  "title": "Fix fa176272 (fix(mqtt): confirm each publish by its own +CMQTTPUB and add) has no test",
+  "todo": "Reproduce the defect fixed by commit fa176272 \"fix(mqtt): confirm each publish by its own +CMQTTPUB and add message id\" through freeErr() and assert the fixed behaviour.",
+  "context": "git show fa176272",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_freeErr.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "fa176272:project/AP/Payload.c:sendRetryDetails",
+  "test_id": "GEN-FIX-sendRetryDetails",
+  "title": "Fix fa176272 (fix(mqtt): confirm each publish by its own +CMQTTPUB and add) has no test",
+  "todo": "Reproduce the defect fixed by commit fa176272 \"fix(mqtt): confirm each publish by its own +CMQTTPUB and add message id\" through sendRetryDetails() and assert the fixed behaviour.",
+  "context": "git show fa176272",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_sendRetryDetails.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "fa176272:project/AP/Payload.c:updatePayload",
+  "test_id": "GEN-FIX-updatePayload",
+  "title": "Fix fa176272 (fix(mqtt): confirm each publish by its own +CMQTTPUB and add) has no test",
+  "todo": "Reproduce the defect fixed by commit fa176272 \"fix(mqtt): confirm each publish by its own +CMQTTPUB and add message id\" through updatePayload() and assert the fixed behaviour.",
+  "context": "git show fa176272",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_updatePayload.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "fa176272:project/AP/main.c:main",
+  "test_id": "GEN-FIX-main",
+  "title": "Fix fa176272 (fix(mqtt): confirm each publish by its own +CMQTTPUB and add) has no test",
+  "todo": "Reproduce the defect fixed by commit fa176272 \"fix(mqtt): confirm each publish by its own +CMQTTPUB and add message id\" through main() and assert the fixed behaviour.",
+  "context": "git show fa176272",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_main.inc"
+ },
+ {
+  "kind": "fsm-gap",
+  "target": "unreachable-state:STATE_ERROR",
+  "test_id": "GEN-FSM-unreachable_state-ERROR",
+  "title": "FSM: unreachable-state STATE_ERROR",
+  "todo": "STATE_ERROR is never entered: its only entries use events nothing raises (EVENT_READ_ERROR) (dead state; its handling is dead code) -> write a scenario that drives the FSM there and asserts recovery (or confirm the state/event is intentionally dead and remove it).",
+  "context": "project/AP/FSM.c",
+  "stub": "generated/ecook3qa/stubs/GEN_FSM_unreachable_state_ERROR.inc"
+ },
+ {
+  "kind": "fsm-gap",
+  "target": "unreachable-state:STATE_PAYGO",
+  "test_id": "GEN-FSM-unreachable_state-PAYGO",
+  "title": "FSM: unreachable-state STATE_PAYGO",
+  "todo": "STATE_PAYGO is never entered by any transition (dead state; its handling is dead code) -> write a scenario that drives the FSM there and asserts recovery (or confirm the state/event is intentionally dead and remove it).",
+  "context": "project/AP/FSM.c",
+  "stub": "generated/ecook3qa/stubs/GEN_FSM_unreachable_state_PAYGO.inc"
+ },
+ {
+  "kind": "fsm-gap",
+  "target": "event-key-disabled:EVENT_KEY_PRESS_9",
+  "test_id": "GEN-FSM-event_key_disabled-KEY_PRESS_9",
+  "title": "FSM: event-key-disabled EVENT_KEY_PRESS_9",
+  "todo": "EVENT_KEY_PRESS_9 can only come from a touch key that is disabled (KEY12_EN = 0); its handling in STATE_COOKING, STATE_TIMER is unreachable -> write a scenario that drives the FSM there and asserts recovery (or confirm the state/event is intentionally dead and remove it).",
+  "context": "project/AP/FSM.c",
+  "stub": "generated/ecook3qa/stubs/GEN_FSM_event_key_disabled_KEY_PRESS_9.inc"
+ },
+ {
+  "kind": "fsm-gap",
+  "target": "event-key-disabled:EVENT_BOOST_KEY",
+  "test_id": "GEN-FSM-event_key_disabled-BOOST_KEY",
+  "title": "FSM: event-key-disabled EVENT_BOOST_KEY",
+  "todo": "EVENT_BOOST_KEY can only come from a touch key that is disabled (KEY13_EN = 0); its handling in STATE_COOKING is unreachable -> write a scenario that drives the FSM there and asserts recovery (or confirm the state/event is intentionally dead and remove it).",
+  "context": "project/AP/FSM.c",
+  "stub": "generated/ecook3qa/stubs/GEN_FSM_event_key_disabled_BOOST_KEY.inc"
+ },
+ {
+  "kind": "fsm-gap",
+  "target": "event-never-raised:EVENT_READ_ERROR",
+  "test_id": "GEN-FSM-event_never_raised-READ_ERROR",
+  "title": "FSM: event-never-raised EVENT_READ_ERROR",
+  "todo": "EVENT_READ_ERROR is handled in STATE_COOKING, STATE_ONOFF but nothing raises it (dead handler / missing source) -> write a scenario that drives the FSM there and asserts recovery (or confirm the state/event is intentionally dead and remove it).",
+  "context": "project/AP/FSM.c",
+  "stub": "generated/ecook3qa/stubs/GEN_FSM_event_never_raised_READ_ERROR.inc"
+ },
+ {
+  "kind": "static-gap",
+  "target": "78882649f7c6eba6",
+  "test_id": "GEN-ST-FW_WDT_ISR-788826",
+  "title": "FW-WDT-ISR in BFTM0_IRQHandler",
+  "todo": "WDT_Restart() is called from interrupt context (BFTM0_IRQHandler) without a main-loop liveness check. Root cause: The timer ISR keeps running when the main loop is stuck, so feeding the watchdog there means it can never fire. Write a scenario that shows the effect at runtime (it should fail now and pass after the fix: Set a heartbeat flag once per main-loop pass (and in long, bounded waits); feed the watchdog in the ISR only if the flag was set since the last feed, then clear it. Add a sim scenario that hangs the main loop and expects a reset.)",
+  "context": "project/AP/BFTM0.c:130 BFTM0_IRQHandler()",
+  "stub": "generated/ecook3qa/stubs/GEN_ST_FW_WDT_ISR_788826.inc"
+ },
+ {
+  "kind": "static-gap",
+  "target": "346e5e6dae4c9879",
+  "test_id": "GEN-ST-FW_HARDCODED_SERIAL-346e5e",
+  "title": "FW-HARDCODED-SERIAL in eCooker_Configuration",
+  "todo": "Serial ID 298851081 written with a literal outside the factory CLI. Root cause: Bench shortcut: the serial is programmed on every call, onto flash that is not erased. Write a scenario that shows the effect at runtime (it should fail now and pass after the fix: Remove before any non-bench build; keep serial programming in the factory CLI only.)",
+  "context": "project/AP/eCooker.c:21 eCooker_Configuration()",
+  "stub": "generated/ecook3qa/stubs/GEN_ST_FW_HARDCODED_SERIAL_346e5e.inc"
+ },
+ {
+  "kind": "static-gap",
+  "target": "569748a99c267ee6",
+  "test_id": "GEN-ST-FW_WAIT_NO_TIMEOUT-569748",
+  "title": "FW-WAIT-NO-TIMEOUT in RTC_Configuration",
+  "todo": "Loop `while (CKCU_GetClockReadyStatus(CKCU_FLAG_LSERDY) == RESET)` has no timeout or exit. Root cause: The loop waits on a hardware/flag condition and nothing bounds it. Write a scenario that shows the effect at runtime (it should fail now and pass after the fix: Bound the wait with bftm0_ct (or a counter) and handle the timeout path; log it in debug mode.)",
+  "context": "project/AP/RTC.c:89 RTC_Configuration()",
+  "stub": "generated/ecook3qa/stubs/GEN_ST_FW_WAIT_NO_TIMEOUT_569748.inc"
+ },
+ {
+  "kind": "static-gap",
+  "target": "f5ebdb27bc2e704b",
+  "test_id": "GEN-ST-FW_WAIT_NO_TIMEOUT-f5ebdb",
+  "title": "FW-WAIT-NO-TIMEOUT in Touch_Key_Main_Sleep_Function",
+  "todo": "Loop `while (USART_GetIntStatus(HTCFG_UART_PORT, USART_INT_TXDE))` has no timeout or exit. Root cause: The loop waits on a hardware/flag condition and nothing bounds it. Write a scenario that shows the effect at runtime (it should fail now and pass after the fix: Bound the wait with bftm0_ct (or a counter) and handle the timeout path; log it in debug mode.)",
+  "context": "project/AP/TouchFunction.c:141 Touch_Key_Main_Sleep_Function()",
+  "stub": "generated/ecook3qa/stubs/GEN_ST_FW_WAIT_NO_TIMEOUT_f5ebdb.inc"
+ },
+ {
+  "kind": "static-gap",
+  "target": "9e2d0139adc8d8e1",
+  "test_id": "GEN-ST-clang_analyzer_core_NullDereference-9e2d01",
+  "title": "clang-tidy:clang-analyzer-core.NullDereference in extract_imei",
+  "todo": "Dereference of null pointer (loaded from variable 'line_start'). Root cause:  Write a scenario that shows the effect at runtime (it should fail now and pass after the fix: )",
+  "context": "project/AP/Utils.c:852 extract_imei()",
+  "stub": "generated/ecook3qa/stubs/GEN_ST_clang_analyzer_core_NullDereferen.inc"
+ },
+ {
+  "kind": "risk-gap",
+  "target": "RK-02",
+  "test_id": "GEN-RISK-RK-02",
+  "title": "Risk RK-02 Infinite retry loops",
+  "todo": "Trigger: Broker refuses, TLS fails, publish ERROR loop, attach failure loop. Mitigation expected: Exponential back-off on every retry path; give up until next stove ON after N authorisation failures. Add a fault-injection scenario for the trigger.",
+  "context": "qa/risks.json",
+  "stub": "generated/ecook3qa/stubs/GEN_RISK_RK_02.inc"
+ },
+ {
+  "kind": "risk-gap",
+  "target": "RK-06",
+  "test_id": "GEN-RISK-RK-06",
+  "title": "Risk RK-06 RTC drift / missing time",
+  "todo": "Trigger: No CLBS time at boot, LSE crystal failure, epoch jumps between days. Mitigation expected: Convert early records when the epoch arrives; bounded LSE wait with fallback to LSI. Add a fault-injection scenario for the trigger.",
+  "context": "qa/risks.json",
+  "stub": "generated/ecook3qa/stubs/GEN_RISK_RK_06.inc"
+ },
+ {
+  "kind": "risk-gap",
+  "target": "RK-14",
+  "test_id": "GEN-RISK-RK-14",
+  "title": "Risk RK-14 Unattended heating",
+  "todo": "Trigger: Stop frame not acted on by the power board (plate id), main loop hang with watchdog fed in ISR, 2 h shut-off not running. Mitigation expected: Consistent stop frames; heartbeat-gated watchdog; shut-off independent of the main loop. Add a fault-injection scenario for the trigger.",
+  "context": "qa/risks.json",
+  "stub": "generated/ecook3qa/stubs/GEN_RISK_RK_14.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:EEPROM_Write_Cook",
+  "test_id": "GEN-COV-EEPROM_Write_Cook",
+  "title": "EEPROM_Write_Cook() never executed by any scenario",
+  "todo": "Add a scenario that reaches EEPROM_Write_Cook() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:EEPROM_Write_Cook",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_EEPROM_Write_Cook.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Overwrite_Last_Cook_Session",
+  "test_id": "GEN-COV-Emulated_EEPROM_Overwrite_Last_Cook_Sess",
+  "title": "Emulated_EEPROM_Overwrite_Last_Cook_Session() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Overwrite_Last_Cook_Session() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Overwrite_Last_Cook_Session",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Overwrite_Last_C.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read",
+  "title": "Emulated_EEPROM_Read() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Cooking_Session_Num_Flash",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Cooking_Session_Num",
+  "title": "Emulated_EEPROM_Read_Cooking_Session_Num_Flash() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Cooking_Session_Num_Flash() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Cooking_Session_Num_Flash",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Cooking_Ses.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Last_Slot",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Last_Slot",
+  "title": "Emulated_EEPROM_Read_Last_Slot() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Last_Slot() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Last_Slot",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Last_Slot.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Plate_Number",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Plate_Number",
+  "title": "Emulated_EEPROM_Read_Plate_Number() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Plate_Number() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Plate_Number",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Plate_Numbe.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Secret_Key",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Secret_Key",
+  "title": "Emulated_EEPROM_Read_Secret_Key() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Secret_Key() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Secret_Key",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Secret_Key.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write",
+  "title": "Emulated_EEPROM_Write() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Cooking_Session_Num",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write_Cooking_Session_Nu",
+  "title": "Emulated_EEPROM_Write_Cooking_Session_Num() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write_Cooking_Session_Num() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Cooking_Session_Num",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write_Cooking_Se.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Plate_Number",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write_Plate_Number",
+  "title": "Emulated_EEPROM_Write_Plate_Number() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write_Plate_Number() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Plate_Number",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write_Plate_Numb.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:batlvlDelay",
+  "test_id": "GEN-COV-batlvlDelay",
+  "title": "batlvlDelay() never executed by any scenario",
+  "todo": "Add a scenario that reaches batlvlDelay() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:batlvlDelay",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_batlvlDelay.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:countdownTimeLeft",
+  "test_id": "GEN-COV-countdownTimeLeft",
+  "title": "countdownTimeLeft() never executed by any scenario",
+  "todo": "Add a scenario that reaches countdownTimeLeft() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:countdownTimeLeft",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_countdownTimeLeft.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:countdownTimeRight",
+  "test_id": "GEN-COV-countdownTimeRight",
+  "title": "countdownTimeRight() never executed by any scenario",
+  "todo": "Add a scenario that reaches countdownTimeRight() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:countdownTimeRight",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_countdownTimeRight.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:current_power_cap",
+  "test_id": "GEN-COV-current_power_cap",
+  "title": "current_power_cap() never executed by any scenario",
+  "todo": "Add a scenario that reaches current_power_cap() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:current_power_cap",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_current_power_cap.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:enforce_max_power_cap_from_lb",
+  "test_id": "GEN-COV-enforce_max_power_cap_from_lb",
+  "title": "enforce_max_power_cap_from_lb() never executed by any scenario",
+  "todo": "Add a scenario that reaches enforce_max_power_cap_from_lb() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:enforce_max_power_cap_from_lb",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_enforce_max_power_cap_from_lb.inc"
+ }
+]
