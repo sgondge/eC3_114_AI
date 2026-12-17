@@ -105,6 +105,13 @@ static unsigned long err_last_attempt_devt = 0;
 #define COOK_UPLOAD_BACKOFF_S 600UL
 static bool cook_upload_stopped = false;
 static unsigned long cook_upload_stop_devt = 0;
+/* 1.1.4 (KI-03): resends were rate-limited (5 tries per 600 s) but never slowed down: 19 resends an hour
+ * for as long as the PUBACK was missing. Now the wait doubles after each stop without an acknowledged
+ * publish: 10, 20, 40, 80, 160 min, then 320 min (about 5 h) at most; it goes back to 10 min after the
+ * next PUBACK. About 25 resends a day instead of 450; nothing is deleted. */
+#define COOK_STOPS_DOUBLING_MAX 5U
+static uint8_t cook_stops = 0;
+static unsigned long cook_upload_backoff_s = COOK_UPLOAD_BACKOFF_S;
 
 /* 1.1.4: the modem's MQTT session can end without the firmware noticing (+CMQTTCONNLOST lost in a
  * drained reply, or never reported). The modem then answers AT+CMQTTTOPIC with ERROR. */
@@ -1876,7 +1883,7 @@ void sendPayload(void){
 	}
 	
 	if (cook_upload_stopped && !cookPublishBusy() &&
-			(device_time - cook_upload_stop_devt) >= COOK_UPLOAD_BACKOFF_S) {
+			(device_time - cook_upload_stop_devt) >= cook_upload_backoff_s) {
 		cook_upload_stopped = false;
 		payloadSent = false;
 	}
@@ -2290,7 +2297,11 @@ static int cookPubResult(void) {
 }
 
 static void cookPublishStop(void) {
-    DLOGW(DC_COOK, "upload stopped, next try in %u s, %d stored", (unsigned int)COOK_UPLOAD_BACKOFF_S,
+    cook_upload_backoff_s = COOK_UPLOAD_BACKOFF_S << cook_stops;
+    if (cook_stops < COOK_STOPS_DOUBLING_MAX) {
+        cook_stops++;
+    }
+    DLOGW(DC_COOK, "upload stopped, next try in %lu s, %d stored", cook_upload_backoff_s,
           (int)Emulated_EEPROM_Read_Cooking_Session_Num());
     g_check_cook_publish = false;
     g_cook_chunk_size = 0;
@@ -2367,6 +2378,7 @@ static bool cookAckSessionUp(void) {
 
 static void cookPublishAcked(void) {
     failed_send_count = 0;
+    cook_stops = 0U;
     DLOG(DC_MQTT, "puback cook ok %u ms", (unsigned int)(bftm0_ct - pub_t0_ms));
     if (g_params.payload_mode == PAYLOAD_ALL) {
         uint16_t n = g_cook_chunk_size;
