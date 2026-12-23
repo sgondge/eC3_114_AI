@@ -11,6 +11,7 @@
 #include <signal.h>
 #include "ht32.h"
 #include "sim.h"
+#include "../../project/IAP/iap_update.h"   /* the bootloader's file checker, for the bootloader model in sim_boot() */
 
 #define PRIV_ADDR 0x51000000u
 typedef struct { ucontext_t test, fw; uint8_t *fw_stack; uint8_t *snap; size_t snap_len; int have_snap; int in_fw; } sim_priv_t;
@@ -207,10 +208,12 @@ void sim_boot(void) {
         int live = 0;
         for (u32 a = 0x19000u; a + 20 <= 0x1FF00u; a += 20) { u8 pan = *(u8 *)(uintptr_t)a; if (*(u32 *)(uintptr_t)a != 0xFFFFFFFFu && (pan == 'L' || pan == 'R' || pan == 'A')) live++; }
         S->iap_entries++; S->iap_entry_sessions = live; S->iap_entry_ms = S->now_ms;
-        S->iap_file_complete = (f && f->len > 11 && memmem(f->data, f->len, ":00000001FF", 11) != NULL);
-        if (!S->iap_no_erase) {
+        /* 1.1.4 bootloader (project/IAP/iap_update.h, its flow is covered by qa/c_unit/test_iap_update.c): it
+         * reads the whole file through its checker first and erases only when the file checks. */
+        S->iap_file_complete = 0;
+        if (f) { hx_t h; hx_init(&h); for (uint32_t i = 0; i < f->len; i++) (void)hx_feed(&h, f->data[i]); S->iap_file_complete = (h.st == HX_DONE); }
+        if (!S->iap_no_erase && S->iap_file_complete) {
             memset((void *)0x3000u, 0xFF, 0x1FC00u - 0x3000u);   /* IAP erases IAP_APFLASH_START..IAP_APFLASH_END */
-            if (!S->iap_file_complete) S->bricked = 1;           /* no EOF record: the IAP retries forever */
         }
         *(u32 *)0x20000000u = 0x55AAFAF0u;                   /* carry on with the application for the test */
     }

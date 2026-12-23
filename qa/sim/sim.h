@@ -74,6 +74,10 @@ typedef struct {
     int m_cftrantx_fail_n;                         /* AT+CFTRANTX answers ERROR this many times (-1 = always) */
     int m_fsrename_unsupported;                    /* AT+FSRENAME answers ERROR */
     uint32_t m_cftranrx_cmds, m_cftrantx_cmds;
+    int m_readfile_fail_n;                         /* AT+HTTPREADFILE: "+HTTPREADFILE: 702", nothing saved (-1 = always) */
+    int m_readfile_short_n;                        /* ... saves only 60 % of the body but reports 0 */
+    int m_readfile_silent_n;                       /* ... saves the file but never prints "+HTTPREADFILE:" */
+    uint32_t m_readfile_cmds;
     int iap_no_erase;                              /* bootloader gives up before erasing and starts the old application */
     char seg_text[8]; uint32_t seg_erb_ms; uint32_t seg_erb_shows;
     uint32_t iap_entry_ms, m_cftranrx_ms;

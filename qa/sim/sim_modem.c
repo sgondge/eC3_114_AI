@@ -20,6 +20,7 @@ void modem_reset_defaults(void) {
     S->m_http_status = 200; S->m_at_count = 0; S->m_qos_last = -1; S->pub_ok_delay_ms = 0;
     S->wire_rd = S->wire_wr = 0;
     S->m_rx_left = 0; S->m_cftranrx_fail = 0; S->m_cftranrx_fail_n = 0; S->m_cftrantx_fail_n = 0; S->m_fsrename_unsupported = 0;
+    S->m_readfile_fail_n = S->m_readfile_short_n = S->m_readfile_silent_n = 0; S->m_readfile_cmds = 0;
     S->m_cftranrx_cmds = S->m_cftrantx_cmds = 0;
     memset(S->urc, 0, sizeof(S->urc));
     for (int i = 0; i < SIM_MAX_FILES; i++) { free(S->files[i].data); memset(&S->files[i], 0, sizeof(sim_file_t)); }
@@ -225,17 +226,29 @@ static void handle_line(char *l) {
     if (starts(l, "AT+HTTPACTION=0")) { ok(); snprintf(b, sizeof b, "\r\n+HTTPACTION: 0,%d,%u\r\n", S->m_http_status, (unsigned)S->served_len); modem_urc(1500, b); return; }
     if (starts(l, "AT+HTTPREADFILE=\"")) {
         char n[48]; snprintf(n, sizeof n, "%s", l + 17); char *q = strchr(n, '"'); if (q) *q = 0;
-        if (S->m_http_status == 200 && S->served_data) { sim_file_t *f = file_create(n); if (f) { memcpy(f->data, S->served_data, S->served_len); f->len = S->served_len; } }
-        ok(); modem_urc(500, "\r\n+HTTPREADFILE: 0\r\n"); return;
+        S->m_readfile_cmds++;
+        if (knob(&S->m_readfile_fail_n)) { ok(); modem_urc(500, "\r\n+HTTPREADFILE: 702\r\n"); return; }
+        int shortn = knob(&S->m_readfile_short_n), silent = knob(&S->m_readfile_silent_n);
+        if (S->m_http_status == 200 && S->served_data) {
+            sim_file_t *f = file_create(n);
+            if (f) { f->len = shortn ? S->served_len * 6 / 10 : S->served_len; memcpy(f->data, S->served_data, f->len); }
+        }
+        ok(); if (!silent) modem_urc(500, "\r\n+HTTPREADFILE: 0\r\n");
+        return;
     }
     if (starts(l, "AT+CFTRANTX=\"")) {
         char n[64]; unsigned off = 0, len = 0; char *q;
         snprintf(n, sizeof n, "%s", l + 13); q = strchr(n, '"'); if (q) *q = 0;
-        q = strchr(l + 13, '"'); if (q) sscanf(q + 1, ",%u,%u", &off, &len);
+        unsigned mode = 0; q = strchr(l + 13, '"'); if (q) sscanf(q + 1, ",%u,%u,%u", &off, &len, &mode);
         sim_file_t *f = modem_file(strncmp(n, "C:/", 3) == 0 ? n + 3 : n);
         S->m_cftrantx_cmds++;
         if (!f || off > f->len || knob(&S->m_cftrantx_fail_n)) { err(); return; }
         if (off + len > f->len) len = f->len - off;
+        if (mode == 1) {   /* 4-parameter form: ">" and the raw bytes, then OK; no "+CFTRANTX:" lines (A7682E, bench 2026-12-22) */
+            wire_puts("\r\n>");
+            for (unsigned i = 0; i < len; i++) { S->wire[S->wire_wr] = f->data[off + i]; S->wire_wr = (S->wire_wr + 1) % SIM_WIRE_SIZE; }
+            ok(); return;
+        }
         snprintf(b, sizeof b, "\r\n+CFTRANTX: DATA,%u\r\n", len); wire_puts(b);
         for (unsigned i = 0; i < len; i++) { S->wire[S->wire_wr] = f->data[off + i]; S->wire_wr = (S->wire_wr + 1) % SIM_WIRE_SIZE; }
         wire_puts("\r\n+CFTRANTX: 0\r\n"); ok(); return;
