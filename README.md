@@ -76,7 +76,7 @@ eCOOK3_firmware_OTA/
 1. Open the Keil workspace under `MDK_ARMv5/` and build the IAP + AP images.
 2. For first-time flash, factory programming, or recovery, program the combined hex with **e-Link32 Pro ICP Tool**. Current release (1.1.3.1): [RELEASE/eC3_1131_23092026.hex](RELEASE/eC3_1131_23092026.hex).
 3. For OTA/FOTA on devices that already have IAP, use the AP-only image: [RELEASE/eC3_1131_AP_23092026.hex](RELEASE/eC3_1131_AP_23092026.hex).
-4. 1.1.4 is in development on branch `fw_1.1.4` (test string `1.1.4_cl_t1`). It changes the AP image only; the IAP bootloader must stay as fielded. After each build, compare the AP load-region size and RAM in `MDK_ARMv5/HT32/54253/List/HT32.map` with `docs/eCook3_1.1.4_memory_plan.md`.
+4. 1.1.4 is in development on branch `fw_1.1.4` (test string `1.1.4_cl_t1`). The IAP bootloader is changed too (file check before the erase, faster reads; `docs/eCook3_1.1.4_ota_improvements_spec.md`): stoves in the field keep theirs and take the AP-only image, the new bootloader goes on with e-Link32. After each build, compare the AP load-region size and RAM in `MDK_ARMv5/HT32/54253/List/HT32.map` with `docs/eCook3_1.1.4_memory_plan.md`.
 
 ## Testing without hardware
 

@@ -20,10 +20,12 @@ Firmware behaviour is specified in [eCOOK3_Firmware_Specification.md](eCOOK3_Fir
 **Status:** in development, not released. Branch `fw_1.1.4`, test firmware string `1.1.4_cl_t1`.  
 **Baseline:** v1.1.3.1 (commit `7be54d2`).  
 **Compiler:** ARM MDK v5.06 update 7, application built at `-O2` (was `-O0`); bootloader project unchanged.  
-**Bootloader (IAP):** unchanged; 1.1.4 is delivered as an AP-only image.
+**Bootloader (IAP):** changed (checks the whole file before erasing, faster reads; see below). Stoves in the field keep their bootloader, it cannot be replaced over OTA; for them 1.1.4 is an AP-only image. The new bootloader goes on stoves flashed with e-Link32. The OTA image is a plain Keil HEX as before, no extra build step.
 
 ### Added
 
+- Bootloader: the whole OTA file is read and checked (record checksums, addresses, end-of-file record, plausible stack pointer and reset vector) before anything is erased; a file that fails leaves the old application running (`iap_fail`). After the erase the file is read again and programmed, the CRC of flash is compared with the CRC of the file, and the reset vector and stack pointer are written last, so a power cut during programming cannot leave a half image that starts. Reads are 225 characters with no overlap and no fixed 200 ms wait (995 reads per pass for the 1.1.3.1 image; before: 1,748 reads with waits). Spec: `eCook3_1.1.4_ota_improvements_spec.md`. (not committed yet)
+- Download: `+HTTPACTION` wait 120 s (was 30 s); the save to the modem is waited for (`+HTTPREADFILE:`, 60 s) and the saved size must equal the HTTP length, otherwise the try is repeated (5 tries as before); set-up commands continue as soon as the modem answers. (not committed yet)
 - Message id `mid` (FNV-1a 64-bit, sent as a JSON string) on cooking (`Cook`) and aggregate (`CookAgg`) payloads, so the backend can drop resent payloads. Uses the serial, the stored ICCID (0 when unknown) and the session fields. (`fa17627`)
 - Debug mode for bench work: `dbg -1` / `dbg -0` on the CLI in factory mode. Prints every AT command and reply and categorised log lines (error, warning, MQTT, cook, OTA, ...) on USART1. RAM only, off after every reset. `gsm -d1` removed. (`591e61d`)
 - Backup before OTA: stored cooking blocks are written encrypted to the modem file system before the update and restored to flash by the new application, then published and the backup deleted. If the backup fails, `Er-B` blinks for 5 s and the data stays in flash. The downloaded image is checked before the update starts. (`1e294f7`)
