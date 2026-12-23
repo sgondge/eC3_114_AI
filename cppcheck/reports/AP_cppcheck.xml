@@ -7,5 +7,8 @@
             <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/Utils.h" line="132" column="19" info="Shadowed variable"/>
             <symbol>clbs</symbol>
         </error>
+        <error id="duplicateExpressionTernary" severity="style" msg="Same expression in both branches of ternary operator." verbose="Finding the same expression in both branches of ternary operator is suspicious as the same code is executed regardless of the condition." cwe="398" file0="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/RTC.c">
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/RTC.c" line="174" column="66"/>
+        </error>
     </errors>
 </results>
