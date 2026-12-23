@@ -1,6 +1,6 @@
 # ecook3qa: test gaps to implement
 
-Generated 2026-12-17 13:01 from run 6. Each item has a compilable stub in `qa/generated/ecook3qa/stubs/`.
+Generated 2026-12-22 11:25 from run 28. Each item has a compilable stub in `qa/generated/ecook3qa/stubs/`.
 For each item: copy the stub into the right `qa/sim/tests_*.inc`, write the scenario so it reproduces the problem, register it in `qa/sim/tests.c`, run `python -m ecook3qa run --select <ID>`, and keep it failing until the firmware is fixed (or passing when it documents correct behaviour). The agent marks the gap implemented once the ID appears in `sim --list`.
 
 Harness API (qa/sim/sim.h, qa/sim/tests.c, tests_t*.inc): new_device(), on_and_connect(), keep_cooking(), keep_on_idle(),

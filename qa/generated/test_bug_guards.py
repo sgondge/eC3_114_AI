@@ -45,11 +45,11 @@ def test_bug_0004():
 
 @pytest.mark.covers("bug:5", "src:project/AP/Payload.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #5: Unbounded string/buffer function (project/AP/Payload.c:2796)')
+@pytest.mark.xfail(strict=True, reason='open bug #5: Unbounded string/buffer function (project/AP/Payload.c:2827)')
 def test_bug_0005():
     """BUG-5 [HIGH] Unbounded string/buffer function"""
     assert 'bc2ec6c88d6da39b' not in testkit.fingerprints(), (
-        'defect is present: Unbounded string/buffer function at project/AP/Payload.c:2796. Use snprintf/strncpy with sizeof(dst), check the return value for truncation, and terminate explicitly.')
+        'defect is present: Unbounded string/buffer function at project/AP/Payload.c:2827. Use snprintf/strncpy with sizeof(dst), check the return value for truncation, and terminate explicitly.')
 
 
 @pytest.mark.covers("bug:6", "src:project/AP/RTC.c")
@@ -77,5 +77,23 @@ def test_bug_0008():
     """BUG-8 [HIGH] [ui] State STATE_ERROR has no event handler and no state-owned exit"""
     assert '3a8a9b00ab26c7c3' not in testkit.fingerprints(), (
         'defect is present: [ui] State STATE_ERROR has no event handler and no state-owned exit at project/AP/FSM.c:449. Add a handler for STATE_ERROR with at least an ON/OFF exit and a timeout back to a safe state.')
+
+
+@pytest.mark.covers("bug:11")
+@pytest.mark.kind("regression")
+@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.63% (map:AP)')
+def test_bug_0011():
+    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.63%"""
+    assert '639c68662acb2396' not in testkit.fingerprints(), (
+        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.63% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
+
+
+@pytest.mark.covers("bug:12")
+@pytest.mark.kind("regression")
+@pytest.mark.xfail(strict=True, reason='open bug #12: Resource budget WARN: ram.unallocated_bytes = 256B (map:AP)')
+def test_bug_0012():
+    """BUG-12 [MEDIUM] Resource budget WARN: ram.unallocated_bytes = 256B"""
+    assert '54a7a8b6cc22eeb7' not in testkit.fingerprints(), (
+        'defect is present: Resource budget WARN: ram.unallocated_bytes = 256B at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
 
 
