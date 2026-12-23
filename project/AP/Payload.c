@@ -2739,6 +2739,47 @@ bool gsmFotaDownload(const char *atCmd) {
     return true;
 }
 
+/* 1.1.4: one AT command of the download. Returns as soon as the modem has answered (OK or ERROR), at the
+ * latest after max_ms, which is the fixed wait this replaces. The answer stays in rxd_comm0.buffer. */
+static void fwAt(const char *cmd, uint16_t max_ms) {
+    uint16_t t;
+    UART0_ClearRxBuffer();
+    sendToGSM(cmd);
+    for (t = 0; t < max_ms; t += 20u) {
+        BFTM0_Delay_ms(20);
+        rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;
+        if (strstr((const char *)rxd_comm0.buffer, "OK\r") != NULL || strstr((const char *)rxd_comm0.buffer, "ERROR") != NULL) {
+            break;
+        }
+    }
+}
+
+/* 1.1.4: store the HTTP body as eCook3_OTA_TEST1.hex and make sure all of it is there.
+ * The modem answers OK at once and "+HTTPREADFILE: <err>" when the save has finished; before, the first OK
+ * ended the wait and AT+HTTPTERM could cut the save short. Now: wait for that line (60 s), then the size of
+ * the file must equal the HTTP length. The size decides; a modem that never prints the line still passes. */
+static bool fwSaveDownload(uint32_t http_len) {
+    const char *r = NULL;
+    uint32_t waited = 0, size = 0;
+
+    UART0_ClearRxBuffer();
+    sendToGSM("AT+HTTPREADFILE=\"eCook3_OTA_TEST1.hex\",1");
+    while (waited < 60000u && r == NULL) {
+        BFTM0_Delay_ms(250);
+        waited += 250u;
+        rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;
+        r = strstr((const char *)rxd_comm0.buffer, "+HTTPREADFILE:");
+        if (r != NULL && strchr(r, '\n') == NULL) {
+            r = NULL;                               /* the line is not complete yet */
+        }
+    }
+    if (r == NULL || strtoul(r + 14, NULL, 10) == 0u) {     /* saved, or no line at all: the size decides */
+        size = otaFileSize();
+    }
+    DLOG(DC_OTA, "saved %lu of %lu", (unsigned long)size, (unsigned long)http_len);
+    return (bool)(size == http_len && size != 0u);
+}
+
 void fwDownload(char data[]) {
     if (data == NULL || data[0] == '\0') {  // Prevent false OTA if no data received
         handleSyncLED(LED_OFF, 'b');
@@ -2757,18 +2798,16 @@ void fwDownload(char data[]) {
     const char *header   = "+FSLS: FILES:\r\n";
     const char *rxBuf;
 
-    UART0_ClearRxBuffer();
-    sendToGSM("AT+FSLS");
-    BFTM0_Delay_ms(1000);  // Wait for FSLS response
+    uint32_t dl_start = bftm0_ct;
+
+    fwAt("AT+FSLS", 1000);
     rxBuf = (const char *)rxd_comm0.buffer;
 
     const char *p = strstr(rxBuf, header);
     if (p) {
         p += strlen(header);
         if (strstr(p, hex_name)) {
-            UART0_ClearRxBuffer();
-            sendToGSM("AT+FSDEL=eCook3_OTA_TEST1.hex");
-            BFTM0_Delay_ms(500);  // Wait for delete confirmation
+            fwAt("AT+FSDEL=eCook3_OTA_TEST1.hex", 500);
         }
     }
 
@@ -2779,36 +2818,19 @@ void fwDownload(char data[]) {
     int httpStatus = 0;
 		
     while (retryCount < 5 && !success) {
-        UART0_ClearRxBuffer();
-        sendToGSM("AT+CSSLCFG=\"sslversion\",1,3");
-        BFTM0_Delay_ms(300);
-        UART0_ClearRxBuffer();
-        sendToGSM("AT+CSSLCFG=\"ignorertctime\",1,1");
-        BFTM0_Delay_ms(300);
-        UART0_ClearRxBuffer();
-        sendToGSM("AT+CSSLCFG=\"enableSNI\",1,1");
-        BFTM0_Delay_ms(300);
-
-        UART0_ClearRxBuffer();
-        sendToGSM("AT+HTTPINIT");
-        BFTM0_Delay_ms(500);
+        /* 1.1.4: each set-up command goes on as soon as the modem answers (fwAt), not after a fixed wait */
+        fwAt("AT+CSSLCFG=\"sslversion\",1,3", 300);
+        fwAt("AT+CSSLCFG=\"ignorertctime\",1,1", 300);
+        fwAt("AT+CSSLCFG=\"enableSNI\",1,1", 300);
+        fwAt("AT+HTTPINIT", 500);
 
         sprintf(formattedCommand, "AT+HTTPPARA=\"URL\",\"%s\"", fw_url);
-        UART0_ClearRxBuffer();
-        sendToGSM(formattedCommand);
-        BFTM0_Delay_ms(500);
-
-        UART0_ClearRxBuffer();
-        sendToGSM("AT+HTTPPARA=\"SSLCFG\",1");
-        BFTM0_Delay_ms(500);
+        fwAt(formattedCommand, 500);
+        fwAt("AT+HTTPPARA=\"SSLCFG\",1", 500);
 
          if (fwUpdate.xapi == 1) {
-           UART0_ClearRxBuffer();
-            sendToGSM("AT+HTTPPARA=\"CONTENT\",\"text/plain\"");
-            BFTM0_Delay_ms(500);  // Wait for HTTPPARA response
-						UART0_ClearRxBuffer();
-            sendToGSM("AT+HTTPPARA=\"USERDATA\",\"X-API-Key: skdjf384urj934ur39hr384384uhr384y39euhwrwrf9w84ryh3843843hr3yqodfkj39387rg4r\"");
-            BFTM0_Delay_ms(500);  // Wait for HTTPPARA response
+            fwAt("AT+HTTPPARA=\"CONTENT\",\"text/plain\"", 500);
+            fwAt("AT+HTTPPARA=\"USERDATA\",\"X-API-Key: skdjf384urj934ur39hr384384uhr384y39euhwrwrf9w84ryh3843843hr3yqodfkj39387rg4r\"", 500);
         }
 
         UART0_ClearRxBuffer();
@@ -2817,7 +2839,7 @@ void fwDownload(char data[]) {
         // Wait for HTTP response (can take several seconds to download)
         const char *httpResp = NULL;
         int waitTime = 0;
-        const int maxWaitTime = 30000;  // 30 seconds timeout
+        const int maxWaitTime = 120000; // 1.1.4: 120 s (was 30 s): about 225 KB over a weak link
         const int pollInterval = 500;    // Check every 500ms
         
         while (waitTime < maxWaitTime && httpResp == NULL) {
@@ -2827,7 +2849,7 @@ void fwDownload(char data[]) {
             httpResp = strstr(rxBuf, "+HTTPACTION:");
         }
         if (httpResp == NULL) {
-            DLOGW(DC_OTA, "http try %d: no +HTTPACTION in 30 s", retryCount + 1);
+            DLOGW(DC_OTA, "http try %d: no +HTTPACTION in 120 s", retryCount + 1);
         }
         if (httpResp) {
             int method, status, length;
@@ -2838,7 +2860,8 @@ void fwDownload(char data[]) {
                 } else {
                     DLOGW(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
                 }
-                if (status == 200) {
+                /* 1.1.4: the try counts only when the file is on the modem, complete (fwSaveDownload) */
+                if (status == 200 && fwSaveDownload((uint32_t)length)) {
                     success = true;
 										fwUpdate.success = true;
                     break;  // Successful download - exit retry loop immediately
@@ -2847,9 +2870,8 @@ void fwDownload(char data[]) {
         }
         // If download failed, terminate HTTP session before retrying
         if (!success) {
-            UART0_ClearRxBuffer();
-            sendToGSM("AT+HTTPTERM");
-            BFTM0_Delay_ms(500);  // Wait for HTTPTERM response
+            fwAt("AT+HTTPTERM", 500);
+            fwAt("AT+FSDEL=eCook3_OTA_TEST1.hex", 500);   /* 1.1.4: no partial file left for the next try */
         }
         retryCount++;
     }
@@ -2873,41 +2895,6 @@ void fwDownload(char data[]) {
         return;
     }
 		
-    // Display download status for 2 seconds
-    // if (success) {
-    //     handleSyncLED(LED_STEADY, 'g');  // Green LED for success
-    //     writeSevenSegInt(200);  // Display HTTP 200
-    //     BFTM0_Delay_ms(2000);  // Wait 2 seconds
-    //     handleSyncLED(LED_OFF, 'g');
-    //     clearSevenSegDisplay();
-    // } else {
-    //     handleSyncLED(LED_STEADY, 'r');  // Red LED for failure
-    //     writeSevenSegInt(httpStatus);  // Display HTTP status code (0 if no response)
-    //     BFTM0_Delay_ms(2000);  // Wait 2 seconds
-    //     handleSyncLED(LED_OFF, 'r');
-    //     clearSevenSegDisplay();
-		
-    // Step 3: Save downloaded content to filesystem before terminating HTTP session
-    UART0_ClearRxBuffer();
-    sendToGSM("AT+HTTPREADFILE=\"eCook3_OTA_TEST1.hex\",1");
-    
-    // Wait for file write completion (large files can take time)
-    // Poll for OK response indicating file write is complete
-    int fileWriteTimeout = 0;
-    const int maxFileWriteTime = 10000;  // 10 seconds timeout for 184KB file
-    const int fileWritePollInterval = 500;
-    
-    while (fileWriteTimeout < maxFileWriteTime) {
-        BFTM0_Delay_ms(fileWritePollInterval);
-        fileWriteTimeout += fileWritePollInterval;
-        rxBuf = (const char *)rxd_comm0.buffer;
-        if (strstr(rxBuf, "OK") || strstr(rxBuf, "+HTTPREADFILE:")) {
-            break;
-        }
-    }
-    
-    // Additional delay to ensure filesystem sync
-    BFTM0_Delay_ms(500);
-    
+    DLOG(DC_OTA, "download ok: %d tries, %lu s", retryCount + 1, (unsigned long)((bftm0_ct - dl_start) / 1000u));
 		sendToGSM("AT+HTTPTERM");
 }

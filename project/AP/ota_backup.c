@@ -206,6 +206,10 @@ static uint32_t bk_size(const char *name) {
     return (strstr(r.response, "ERROR") != NULL) ? 0u : BK_NOANS;
 }
 
+uint32_t otaFileSize(void) {
+    return bk_size(OTA_HEX);
+}
+
 static void bk_del(const char *name) {
     (void)bk_at("AT+FSDEL=%s", name);
 }

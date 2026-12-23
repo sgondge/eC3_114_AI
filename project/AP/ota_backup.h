@@ -10,6 +10,9 @@
  * Returns false otherwise: the partial file is deleted and nothing in flash is touched. */
 bool otaBackupBeforeUpdate(void);
 
+/* 1.1.4: size of the "fw" download on the modem (AT+FSATTRI): 0 = no file, 0xFFFFFFFF = no answer. */
+uint32_t otaFileSize(void);
+
 /* "Er-b" blinking for 5 s and three beeps, then the display is cleared. */
 void otaBackupFailUi(void);
 
