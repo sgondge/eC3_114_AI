@@ -26,7 +26,6 @@
 #include "ht32_board.h"
 #include "ht32_board_config.h"
 #include "UART0.h"
-#include "CRC16.h"
 //#include "middleware/uart_module.h"
 #include "iap_handler.h"
 #include "iap_config.h"
@@ -34,6 +33,12 @@
 
 #include "LEDC.h"
 #include "BFTM0.h"
+/* iap_update.h works on the range this bootloader erases and on the checks IAP_Go() makes */
+#define HX_AP_START   ((uint32_t)IAP_APFLASH_START)
+#define HX_AP_LIMIT   ((uint32_t)IAP_APFLASH_END + 1u)
+#define IAP_SP_MIN    ((uint32_t)IAP_APSRAM_START)
+#define IAP_SP_MAX    ((uint32_t)IAP_APSRAM_END)
+#include "iap_update.h"
 
 void NVIC_Configuration(void);
 void CKCU_Configuration(void);
@@ -47,24 +52,6 @@ u8 USART_TX_OR_RX_Flag = 0;
 u8 USART_TX_DATA[10] = {0};
 u8 USART_RX_DATA[8] = {0};
 uint32_t attrValue;
-int tt04Counter;
-u32 offset = 0;
-
-char command[64] = {0};
-
-u8 Address_Overflow_Flag = 0;
-
-#define CHUNK_SIZE     128
-#define MAX_BUFFER     256
-
-typedef struct {
-    uint8_t length;
-    uint32_t address;
-    uint8_t type;      
-    uint8_t data[16];
-    uint8_t checksum;
-} IntelHexRecord;
-
 
 void USART_SEND_DATA(void)
 {
@@ -72,60 +59,6 @@ void USART_SEND_DATA(void)
 
 void USART_RECV_DATA(void)
 {
-}
-
-int parseHexLine(const char *line, IntelHexRecord *record, int *type04_counter) {
-    if (line == NULL || record == NULL) return -1;
-    if (line[0] != ':') return -1;
-
-    unsigned int len;
-    unsigned int addr = 0, type, chk = 0;
-	
-    if (sscanf(line + 1, "%02x%04x%02x", &len, &addr, &type) != 3)
-        return -1;
-		
-		if( addr >= 0xFFE0 ) Address_Overflow_Flag = 1;
-		
-    int expectedLength = 1 + 2 + 4 + 2 + (len * 2) + 2; // Start code + byte count + address + record type + data + checksum
-
-    // Additional safety check: ensure len is reasonable to prevent buffer overflow
-    if (len > 16) return -5;  // IntelHexRecord.data is only 16 bytes
-    
-    if ((int)strlen(line) < expectedLength)
-        return -3;
-
-    record->type = (uint8_t)type;
-
-    if (type04_counter && type == 0x04)
-        (*type04_counter)++;
-
-    if (type == 0x01) return 1;  // End of File
-    if (type != 0x00 && type != 0x04) return -2; // Skip unsupported records
-		
-		if( ( Address_Overflow_Flag == 1 ) && ( addr < 0x100 ) )
-		{
-			Address_Overflow_Flag = 2;
-		}
-		if( Address_Overflow_Flag == 2 )  addr += 0x00010000;
-		
-    record->address = addr;
-    record->length = len;
-		
-    if (type == 0x00 && (!type04_counter || *type04_counter >= 1)) {
-        for (unsigned int i = 0; i < len; i++) {
-            unsigned int val;
-            if (sscanf(line + 9 + i * 2, "%02x", &val) != 1)
-                return -4;
-            record->data[i] = (uint8_t)val;
-        }
-    } else {
-        memset(record->data, 0xFF, len);
-    }
-
-    sscanf(line + 9 + len * 2, "%02x", &chk);
-    record->checksum = (uint8_t)chk; /* stored only: the record checksum is not verified yet */
-
-    return 0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -217,15 +150,109 @@ static void IAP_WaitForGSMReady(u32 quiet_ms, u32 max_ms)
     UART0_ClearRxBuffer();
 }
 
+/* ---------------------------------------------------------------------------
+ * 1.1.4: hardware side of iap_update.h
+ * --------------------------------------------------------------------------*/
+#define IAP_HEX_FILE   "eCook3_OTA_TEST1.hex"
+
+static char *iap_put_dec(char *p, uint32_t v)
+{
+    char t[10];
+    uint8_t n = 0;
+    do {
+        t[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    } while (v != 0u);
+    while (n > 0u) {
+        *p++ = t[--n];
+    }
+    return p;
+}
+
+/* Read `want` characters of the file at `off`. The reply is parsed as it arrives (iap_rx_feed in
+ * iap_update.h): ">" and the raw bytes, then OK (or "+CFTRANTX: DATA,<n>" blocks). No fixed wait: the next
+ * request goes out as soon as the OK of this one is in. Returns want, or 0. */
+static uint16_t iap_read(uint32_t off, uint8_t *buf, uint16_t want)
+{
+    static const char head[] = "AT+CFTRANTX=\"C:/" IAP_HEX_FILE "\",";
+    char cmd[72];
+    char *p = cmd;
+    const char *s;
+    iap_rx_t rx;
+    uint32_t t0, limit = 2000u;
+    int c, r;
+
+#if (IAP_TEST_MODE && IAP_TEST_FAIL_CHUNK_N)
+    if (off >= ((uint32_t)IAP_TEST_CHUNK_FAIL_AT * HX_CHUNK)) {
+        return 0;
+    }
+#endif
+    runLoadingAnimationNonBlocking();
+    for (s = head; *s != '\0'; s++) {
+        *p++ = *s;
+    }
+    p = iap_put_dec(p, off);
+    *p++ = ',';
+    p = iap_put_dec(p, want);
+    *p++ = ',';
+    *p++ = '1';
+    *p++ = '\r';
+    *p++ = '\n';
+    iap_rx_init(&rx, buf, want);
+    UART0_ClearRxBuffer();
+    UART0_tx_data((u8 *)cmd, (u16)(p - cmd));
+
+    t0 = bftm0_ct;
+    while ((bftm0_ct - t0) < limit) {
+        c = UART0_getchar();
+        if (c < 0) {
+            continue;
+        }
+        r = iap_rx_feed(&rx, (uint8_t)c);
+        if (r == IAP_RX_ERR) {
+            return 0;
+        }
+        if (r == IAP_RX_OK) {
+            return want;
+        }
+        if (r == IAP_RX_DATA && limit == 2000u) {
+            t0 = bftm0_ct;                          /* data complete: 300 ms more for the OK */
+            limit = 300u;
+        }
+    }
+    return (rx.st == 3u) ? want : 0u;   /* data complete; a missing OK does not fail the read */
+}
+
+/* After this there is no application to fall back to: the flag makes IAP_FailAndRetry() retry forever. */
+static void iap_erase(void)
+{
+    u32 a;
+    IAP_FLASH_ERASED_FLAG = IAP_FLASH_ERASED_MAGIC;
+    for (a = IAP_APFLASH_START; a < IAP_APFLASH_END; a += FLASH_PAGE_SIZE) {
+        FLASH_ErasePage(a);
+    }
+}
+
+static int iap_program(uint32_t addr, uint32_t word)
+{
+#if (IAP_TEST_MODE && IAP_TEST_FAIL_FLASH_WRITE)
+    if (addr >= (IAP_APFLASH_START + 0x400u)) {
+        return 1;
+    }
+#endif
+    return (FLASH_ProgramWordData(addr, word) == FLASH_COMPLETE) ? 0 : 1;
+}
+
+static uint32_t iap_rd32(uint32_t addr)
+{
+    return rw(addr);
+}
+
+static const iap_port_t iap_port = { iap_read, iap_erase, iap_program, iap_rd32 };
+
 void IAP_Download(void) {
-    u32 i;
-    u32 address = IAP_APFLASH_START;
-    u32 result = 0;
-    tt04Counter = 0;
-    u32 baseAddress = 0;
-    u32 currentAddress = IAP_APFLASH_START;
-    u32 running_crc = 0xFFFF;
-    Address_Overflow_Flag = 0;
+    uint8_t erased = 0;
+    int r;
 
     /* ------------------------------------------------------------------
      * Disable WDT unconditionally — the AP project enables it, and the
@@ -308,167 +335,33 @@ void IAP_Download(void) {
     }
 
     /* ------------------------------------------------------------------
-     * Erase AP flash region before programming.
-     * After this point we MUST NOT fall back to AP — there is nothing
-     * to run.  flash_has_been_erased tells IAP_FailAndRetry to keep
-     * retrying forever instead of giving up after MAX_IAP_RETRIES.
+     * 1.1.4: check the whole file, then erase and program (iap_update.h).
+     * Nothing is erased unless the whole file checks (record checksums,
+     * addresses, end-of-file record), and the new image is started only
+     * after the CRC of what is in flash equals the CRC of the file.
      * ------------------------------------------------------------------ */
-    IAP_FLASH_ERASED_FLAG = IAP_FLASH_ERASED_MAGIC;
-    for (i = IAP_APFLASH_START; i < IAP_APFLASH_END; i += FLASH_PAGE_SIZE) {
-        FLASH_ErasePage(i);
-    }
-
-    /* ------------------------------------------------------------------
-     * Download loop — fetch chunks from modem and flash them
-     * ------------------------------------------------------------------ */
-    bool eofFound = false;
-    int chunkIndex = 0;
-
-    for (offset = 0; offset <= attrValue; offset += CHUNK_SIZE) {
-        runLoadingAnimationNonBlocking();
-
-        if (address >= IAP_APFLASH_END) {
-            result = 1;
-            break;
-        }
-
-        /* ---- TEST MODE: fail at specific chunk ---- */
-#if (IAP_TEST_MODE && IAP_TEST_FAIL_CHUNK_N)
-        if (chunkIndex >= IAP_TEST_CHUNK_FAIL_AT) {
-            result = 1;
-            break;
-        }
-#endif
-
-        /* Fetch chunk with retry (up to 3 attempts per chunk) */
-        bool chunkOK = false;
-        int chunkRetries = 3;
-
-        while (chunkRetries-- > 0) {
-            BFTM0_Delay_ms(200);
-            UART0_ClearRxBuffer();
-            sprintf(command, "AT+CFTRANTX=\"C:/eCook3_OTA_TEST1.hex\",%u,240,1", offset);
-            sendToGSM(command);
-
-            bool ok_found = false;
-            uint32_t wait_start = bftm0_ct;
-            while ((bftm0_ct - wait_start) < 2000) {
-                if (strstr((const char *)rxd_comm0.buffer, "OK")) {
-                    ok_found = true;
-                    break;
-                }
-            }
-
-            if (!ok_found)
-                continue;
-
-            /* Validate: the response must contain at least one ':'
-             * (Intel HEX start code).  If the buffer is filled with
-             * unsolicited GSM messages (*ATREADY, +CPIN, etc.) instead
-             * of hex data, reject it and retry the chunk.              */
-            if (memchr(rxd_comm0.buffer, ':', rxd_comm0.write_pt) != NULL) {
-                chunkOK = true;
-                break;
-            }
-        }
-
-        if (!chunkOK) {
-            result = 1;
-            break;
-        }
-
-        memcpy(IAP_Buffer, rxd_comm0.buffer, GSM_BUFFER_SIZE);
-        cleanAndFormatIntelHexBuffer();
-        uint8_t *ptr = IAP_Buffer;
-
-        while (*ptr != '\0') {
-            if (*ptr != ':') {
-                while (*ptr && *ptr != '\n') ptr++;
-                if (*ptr == '\n') ptr++;
-                continue;
-            }
-            char line[64] = {0};
-            int lineLen = 0;
-            while (*ptr && *ptr != '\n' && lineLen < (int)sizeof(line) - 1) {
-                line[lineLen++] = *ptr++;
-            }
-            if (*ptr == '\n') ptr++;
-
-            IntelHexRecord record;
-            int parseResult = parseHexLine(line, &record, &tt04Counter);
-
-            if (parseResult == 1) {
-                /* ---- TEST MODE: pretend EOF was not found ---- */
 #if (IAP_TEST_MODE && IAP_TEST_FAIL_NO_EOF)
-                break;
-#else
-                eofFound = true;
-                break;
+    attrValue = (attrValue > 13u) ? (attrValue - 13u) : 0u;     /* file without its end-of-file record */
 #endif
-            }
-            else if (parseResult < 0) continue;
+    r = iap_update(&iap_port, attrValue, &erased);
 
-            if (record.type == 0x00) {
-                currentAddress = IAP_APFLASH_START + (baseAddress << 16) + record.address;
-                currentAddress -= address;
-                running_crc = CRC16(running_crc, record.data, record.length);
-
-                for (i = 0; i < record.length; i += 4) {
-                    uint32_t absAddress = currentAddress;
-                    if (absAddress >= IAP_APFLASH_END) {
-                        result = 1;
-                        break;
-                    }
-
-                    uint8_t temp[4] = {0xFF, 0xFF, 0xFF, 0xFF};
-                    int remaining = record.length - i;
-                    if (remaining >= 4) {
-                        memcpy(temp, &record.data[i], 4);
-                    } else {
-                        memcpy(temp, &record.data[i], remaining);
-                    }
-
-                    uint32_t word = ((uint32_t)temp[3] << 24) |
-                                    ((uint32_t)temp[2] << 16) |
-                                    ((uint32_t)temp[1] << 8)  |
-                                    ((uint32_t)temp[0]);
-
-                    if (word != 0xFFFFFFFF) {
-                        /* ---- TEST MODE: simulate flash write error ---- */
-#if (IAP_TEST_MODE && IAP_TEST_FAIL_FLASH_WRITE)
-                        if (chunkIndex >= 3) {
-                            result = 1;
-                            break;
-                        }
-#endif
-                        FLASH_State flashResult = FLASH_ProgramWordData(absAddress, word);
-                        if (flashResult != FLASH_COMPLETE) {
-                            result = 1;
-                            break;
-                        }
-                    }
-                    currentAddress += 4;
-                }
-            }
-        }
-
-        chunkIndex++;
-        if (eofFound) break;
-        if (result != 0) break;
-    }
-
-    /* ------------------------------------------------------------------
-     * Final verdict: SUCCESS only if result==0 AND EOF record was found.
-     * ------------------------------------------------------------------ */
-    if (result == 0 && eofFound) {
+    if (r == IAP_OK) {
         clearSevenSegDisplay();
         IAP_RETRY_COUNT = 0;
         IAP_FLASH_ERASED_FLAG = 0;
         BOOT_MODE = BOOT_MODE_AP;
         NVIC_SystemReset();
-    } else {
-        IAP_FailAndRetry();
     }
+    if (r == IAP_E_IMAGE && !erased && IAP_FLASH_ERASED_FLAG != IAP_FLASH_ERASED_MAGIC) {
+        /* The file is not a correct image and the application has not been touched: start it now
+         * instead of reading the same file five more times. It reports "iap_fail" (ota_commands.c). */
+        writeLineToSevenSeg();
+        BFTM0_Delay_ms(2000);
+        IAP_RETRY_COUNT = 0;
+        BOOT_MODE = BOOT_MODE_AP;
+        NVIC_SystemReset();
+    }
+    IAP_FailAndRetry();
 }
 
 int main(void)
@@ -491,6 +384,7 @@ int main(void)
 	if (BOOT_MODE != BOOT_MODE_IAP)
 	{
 		IAP_FLASH_ERASED_FLAG = 0;
+		IAP_RETRY_COUNT = 0;            /* 1.1.4: every update starts with 5 tries; the word is random after power-up */
 		IAP_Go();                       /* Never returned except SP or PC is out of range                     */
 	}
   IAP_Download();                      /* Start IAP mode   */
