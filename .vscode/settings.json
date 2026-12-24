@@ -20,6 +20,50 @@
             "label": "$(zap) Flash AP",
             "task": "Keil: Flash AP",
             "tooltip": "Keil: download application to the target"
+        },
+        {
+            "label": "$(package) OTA AP.hex",
+            "task": "OTA: Generate AP.hex",
+            "tooltip": "Generate otaAPgen/out/AP.hex (application only, starts at 0x3000) from the last Keil build"
         }
-    ]
+    ],
+    "files.exclude": {
+        "**/*.o": true,
+        "**/*.d": true,
+        "**/*.crf": true,
+        "**/*.dep": true,
+        "**/*.__i": true,
+        "**/*._ia": true,
+        "**/*.lnp": true,
+        "**/*.iex": true,
+        "**/__pycache__": true,
+        "**/*.pyc": true,
+        "cppcheck/build": true,
+        "qa/data": true,
+        "qa/.tools": true
+    },
+    "search.exclude": {
+        "**/*.o": true,
+        "**/*.d": true,
+        "**/*.crf": true,
+        "**/*.dep": true,
+        "**/*.__i": true,
+        "**/*._ia": true,
+        "**/*.lnp": true,
+        "**/*.iex": true,
+        "**/__pycache__": true,
+        "**/*.pyc": true,
+        "cppcheck/build": true,
+        "qa/data": true,
+        "qa/.tools": true,
+        "MDK_ARMv5/HT32/**": true,
+        "MDK_ARMv537/**": true,
+        "otaAPgen/out": true
+    },
+    "files.watcherExclude": {
+        "MDK_ARMv5/HT32/**": true,
+        "qa/data/**": true,
+        "qa/.tools/**": true,
+        "**/__pycache__/**": true
+    }
 }
