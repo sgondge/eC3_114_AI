@@ -104,6 +104,11 @@ def main():
     ap.add_argument("--output", default=DEFAULT_OUTPUT, help="AP-only HEX (default: %(default)s)")
     args = ap.parse_args()
 
+    # Always replace the previous image: remove it first so a failed run
+    # can never leave a stale AP.hex behind.
+    if os.path.exists(args.output):
+        os.remove(args.output)
+
     mem, start = parse_hex(args.input)
     app = {a: b for a, b in mem.items() if AP_START <= a < AP_END}
     dropped_low = sum(1 for a in mem if a < AP_START)

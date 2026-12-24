@@ -195,6 +195,13 @@
             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\.vscode\\keil-build.ps1",
                      "-Project", "MDK_ARMv5\\IAP.uvprojx", "-Action", "flash"],
             "problemMatcher": []
+        },
+        {
+            "label": "OTA: Generate AP.hex",
+            "type": "shell",
+            "command": "python",
+            "args": ["otaAPgen\\gen_ap_hex.py"],
+            "problemMatcher": []
         }
     ]
 }
