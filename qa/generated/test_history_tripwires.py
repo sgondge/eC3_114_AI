@@ -33,6 +33,17 @@ def _accepted(cfg):
 
 
 @pytest.mark.kind("regression")
+@pytest.mark.covers("commit:f7a88b46ce", 'src:project/AP/Payload.c', 'src:project/AP/ota_backup.c', 'src:project/AP/ota_backup.h')
+def test_fix_f7a88b46ce_not_reverted():
+    """2026-12-23 fix(ota): wait for the download to be saved, check its size, drop fixed waits"""
+    cfg = testkit.config()
+    if 'f7a88b46cec54cdfb6ebbfde8075a051bd211bef' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['f7a88b46cec54cdfb6ebbfde8075a051bd211bef'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit f7a88b46ce"
+
+
+@pytest.mark.kind("regression")
 @pytest.mark.covers("commit:16f8bf1fa1", 'src:project/AP/cli.c')
 def test_fix_16f8bf1fa1_not_reverted():
     """2026-12-17 fix(cli): support %u in my_fprintf"""

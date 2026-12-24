@@ -1,5 +1,46 @@
 [
  {
+  "sha": "f7a88b46cec54cdfb6ebbfde8075a051bd211bef",
+  "subject": "fix(ota): wait for the download to be saved, check its size, drop fixed waits",
+  "date": "2026-12-23",
+  "files": {
+   "project/AP/Payload.c": [
+    "static void fwAt(const char *cmd, uint16_t max_ms) {",
+    "UART0_ClearRxBuffer();",
+    "sendToGSM(cmd);",
+    "for (t = 0; t < max_ms; t += 20u) {",
+    "BFTM0_Delay_ms(20);",
+    "rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;",
+    "if (strstr((const char *)rxd_comm0.buffer, \"OK\\r\") != NULL || strstr((const char *)rxd_comm0.buffer, \"ERROR\") != NULL) {",
+    "static bool fwSaveDownload(uint32_t http_len) {",
+    "const char *r = NULL;",
+    "uint32_t waited = 0, size = 0;",
+    "UART0_ClearRxBuffer();",
+    "sendToGSM(\"AT+HTTPREADFILE=\\\"eCook3_OTA_TEST1.hex\\\",1\");",
+    "while (waited < 60000u && r == NULL) {",
+    "BFTM0_Delay_ms(250);",
+    "waited += 250u;",
+    "rxd_comm0.buffer[UART0_BUF_SIZE - 1] = 0;",
+    "r = strstr((const char *)rxd_comm0.buffer, \"+HTTPREADFILE:\");",
+    "if (r != NULL && strchr(r, '\\n') == NULL) {",
+    "r = NULL; /* the line is not complete yet */",
+    "if (r == NULL || strtoul(r + 14, NULL, 10) == 0u) { /* saved, or no line at all: the size decides */",
+    "size = otaFileSize();",
+    "DLOG(DC_OTA, \"saved %lu of %lu\", (unsigned long)size, (unsigned long)http_len);",
+    "return (bool)(size == http_len && size != 0u);",
+    "uint32_t dl_start = bftm0_ct;",
+    "fwAt(\"AT+FSLS\", 1000);"
+   ],
+   "project/AP/ota_backup.c": [
+    "uint32_t otaFileSize(void) {",
+    "return bk_size(OTA_HEX);"
+   ],
+   "project/AP/ota_backup.h": [
+    "uint32_t otaFileSize(void);"
+   ]
+  }
+ },
+ {
   "sha": "16f8bf1fa1c17f5594bb761de1e98166ebc75a8a",
   "subject": "fix(cli): support %u in my_fprintf",
   "date": "2026-12-17",

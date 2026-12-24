@@ -27,11 +27,11 @@ def test_bug_0002():
 
 @pytest.mark.covers("bug:3", "src:project/AP/EEPROM.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #3: Watchdog is fed from interrupt context (project/AP/EEPROM.c:115)')
+@pytest.mark.xfail(strict=True, reason='open bug #3: Watchdog is fed from interrupt context (project/AP/EEPROM.c:122)')
 def test_bug_0003():
     """BUG-3 [HIGH] Watchdog is fed from interrupt context"""
     assert 'de63a47d79e7f981' not in testkit.fingerprints(), (
-        'defect is present: Watchdog is fed from interrupt context at project/AP/EEPROM.c:115. Feed the watchdog only from the main loop after all supervised tasks have made progress (e.g. each task sets a bit; the feeder requires all bits), or use a window watchdog.')
+        'defect is present: Watchdog is fed from interrupt context at project/AP/EEPROM.c:122. Feed the watchdog only from the main loop after all supervised tasks have made progress (e.g. each task sets a bit; the feeder requires all bits), or use a window watchdog.')
 
 
 @pytest.mark.covers("bug:4", "src:project/AP/Payload.c")
@@ -81,11 +81,11 @@ def test_bug_0008():
 
 @pytest.mark.covers("bug:11")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.63% (map:AP)')
+@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.84% (map:AP)')
 def test_bug_0011():
-    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.63%"""
+    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.84%"""
     assert '639c68662acb2396' not in testkit.fingerprints(), (
-        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.63% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
+        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.84% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
 
 
 @pytest.mark.covers("bug:12")

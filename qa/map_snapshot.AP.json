@@ -1,17 +1,17 @@
 {
- "saved": "2026-12-22",
+ "saved": "2026-12-24",
  "metrics": [
   {
    "name": "flash.IAP.used_pct",
-   "value": 58.59,
+   "value": 60.94,
    "unit": "%",
    "limit": 98.0,
    "status": "ok",
-   "note": "IAP region at 0x0: 7200 of 12288 bytes used, 5088 free"
+   "note": "IAP region at 0x0: 7488 of 12288 bytes used, 4800 free"
   },
   {
    "name": "flash.IAP.free_bytes",
-   "value": 5088,
+   "value": 4800,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -19,15 +19,15 @@
   },
   {
    "name": "flash.AP.used_pct",
-   "value": 99.63,
+   "value": 99.84,
    "unit": "%",
    "limit": 98.0,
    "status": "fail",
-   "note": "AP region at 0x3000: 88752 of 89084 bytes used, 332 free"
+   "note": "AP region at 0x3000: 88940 of 89084 bytes used, 144 free"
   },
   {
    "name": "flash.AP.free_bytes",
-   "value": 332,
+   "value": 144,
    "unit": "B",
    "limit": null,
    "status": "fail",
@@ -75,7 +75,7 @@
   },
   {
    "name": "image.ro_bytes",
-   "value": 94320,
+   "value": 94796,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -91,7 +91,7 @@
   },
   {
    "name": "image.rom_bytes",
-   "value": 94680,
+   "value": 95152,
    "unit": "B",
    "limit": null,
    "status": "ok",

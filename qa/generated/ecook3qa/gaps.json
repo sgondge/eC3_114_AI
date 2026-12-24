@@ -1,5 +1,23 @@
 [
  {
+  "kind": "change-gap",
+  "target": "project/AP/EEPROM.c:cook_count_sync",
+  "test_id": "GEN-CH-cook_count_sync",
+  "title": "Changed function cook_count_sync() is executed by no scenario",
+  "todo": "Write a scenario that executes cook_count_sync() (project/AP/EEPROM.c) and checks its observable effect.",
+  "context": "project/AP/EEPROM.c, function cook_count_sync()",
+  "stub": "generated/ecook3qa/stubs/GEN_CH_cook_count_sync.inc"
+ },
+ {
+  "kind": "history-gap",
+  "target": "f7a88b46:project/AP/Payload.c:gsmFotaDownload",
+  "test_id": "GEN-FIX-gsmFotaDownload",
+  "title": "Fix f7a88b46 (fix(ota): wait for the download to be saved, check its size,) has no test",
+  "todo": "Reproduce the defect fixed by commit f7a88b46 \"fix(ota): wait for the download to be saved, check its size, drop fixed waits\" through gsmFotaDownload() and assert the fixed behaviour.",
+  "context": "git show f7a88b46",
+  "stub": "generated/ecook3qa/stubs/GEN_FIX_gsmFotaDownload.inc"
+ },
+ {
   "kind": "history-gap",
   "target": "09c17dbb:project/AP/main.c:main",
   "test_id": "GEN-FIX-main",
@@ -142,5 +160,140 @@
   "todo": "Trigger: Stop frame not acted on by the power board (plate id), main loop hang with watchdog fed in ISR, 2 h shut-off not running. Mitigation expected: Consistent stop frames; heartbeat-gated watchdog; shut-off independent of the main loop. Add a fault-injection scenario for the trigger.",
   "context": "qa/risks.json",
   "stub": "generated/ecook3qa/stubs/GEN_RISK_RK_14.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:EEPROM_Write_Cook",
+  "test_id": "GEN-COV-EEPROM_Write_Cook",
+  "title": "EEPROM_Write_Cook() never executed by any scenario",
+  "todo": "Add a scenario that reaches EEPROM_Write_Cook() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:EEPROM_Write_Cook",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_EEPROM_Write_Cook.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Overwrite_Last_Cook_Session",
+  "test_id": "GEN-COV-Emulated_EEPROM_Overwrite_Last_Cook_Sess",
+  "title": "Emulated_EEPROM_Overwrite_Last_Cook_Session() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Overwrite_Last_Cook_Session() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Overwrite_Last_Cook_Session",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Overwrite_Last_C.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read",
+  "title": "Emulated_EEPROM_Read() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Cooking_Session_Num_Flash",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Cooking_Session_Num",
+  "title": "Emulated_EEPROM_Read_Cooking_Session_Num_Flash() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Cooking_Session_Num_Flash() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Cooking_Session_Num_Flash",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Cooking_Ses.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Last_Slot",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Last_Slot",
+  "title": "Emulated_EEPROM_Read_Last_Slot() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Last_Slot() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Last_Slot",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Last_Slot.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Plate_Number",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Plate_Number",
+  "title": "Emulated_EEPROM_Read_Plate_Number() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Plate_Number() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Plate_Number",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Plate_Numbe.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Secret_Key",
+  "test_id": "GEN-COV-Emulated_EEPROM_Read_Secret_Key",
+  "title": "Emulated_EEPROM_Read_Secret_Key() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Read_Secret_Key() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Read_Secret_Key",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Read_Secret_Key.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write",
+  "title": "Emulated_EEPROM_Write() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Cooking_Session_Num",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write_Cooking_Session_Nu",
+  "title": "Emulated_EEPROM_Write_Cooking_Session_Num() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write_Cooking_Session_Num() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Cooking_Session_Num",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write_Cooking_Se.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Plate_Number",
+  "test_id": "GEN-COV-Emulated_EEPROM_Write_Plate_Number",
+  "title": "Emulated_EEPROM_Write_Plate_Number() never executed by any scenario",
+  "todo": "Add a scenario that reaches Emulated_EEPROM_Write_Plate_Number() in project/AP/EEPROM.c, or mark it dead code.",
+  "context": "project/AP/EEPROM.c:Emulated_EEPROM_Write_Plate_Number",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_Emulated_EEPROM_Write_Plate_Numb.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:batlvlDelay",
+  "test_id": "GEN-COV-batlvlDelay",
+  "title": "batlvlDelay() never executed by any scenario",
+  "todo": "Add a scenario that reaches batlvlDelay() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:batlvlDelay",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_batlvlDelay.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:countdownTimeLeft",
+  "test_id": "GEN-COV-countdownTimeLeft",
+  "title": "countdownTimeLeft() never executed by any scenario",
+  "todo": "Add a scenario that reaches countdownTimeLeft() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:countdownTimeLeft",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_countdownTimeLeft.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:countdownTimeRight",
+  "test_id": "GEN-COV-countdownTimeRight",
+  "title": "countdownTimeRight() never executed by any scenario",
+  "todo": "Add a scenario that reaches countdownTimeRight() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:countdownTimeRight",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_countdownTimeRight.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:current_power_cap",
+  "test_id": "GEN-COV-current_power_cap",
+  "title": "current_power_cap() never executed by any scenario",
+  "todo": "Add a scenario that reaches current_power_cap() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:current_power_cap",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_current_power_cap.inc"
+ },
+ {
+  "kind": "coverage-gap",
+  "target": "project/AP/FSM.c:enforce_max_power_cap_from_lb",
+  "test_id": "GEN-COV-enforce_max_power_cap_from_lb",
+  "title": "enforce_max_power_cap_from_lb() never executed by any scenario",
+  "todo": "Add a scenario that reaches enforce_max_power_cap_from_lb() in project/AP/FSM.c, or mark it dead code.",
+  "context": "project/AP/FSM.c:enforce_max_power_cap_from_lb",
+  "stub": "generated/ecook3qa/stubs/GEN_COV_enforce_max_power_cap_from_lb.inc"
  }
 ]
