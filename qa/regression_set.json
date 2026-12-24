@@ -23,6 +23,10 @@
   "added_run": 24,
   "reason": "verified on the first write despite two damaged reads, reboot into the bootloader"
  },
+ "BK-15": {
+  "added_run": 38,
+  "reason": "each value gives the expected backup decision, every update reaches the bootloader"
+ },
  "CFG-01": {
   "added_run": 0,
   "reason": "KEY12 (9) enabled"

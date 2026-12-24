@@ -81,11 +81,11 @@ def test_bug_0008():
 
 @pytest.mark.covers("bug:11")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.84% (map:AP)')
+@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.91% (map:AP)')
 def test_bug_0011():
-    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.84%"""
+    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.91%"""
     assert '639c68662acb2396' not in testkit.fingerprints(), (
-        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.84% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
+        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.91% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
 
 
 @pytest.mark.covers("bug:12")

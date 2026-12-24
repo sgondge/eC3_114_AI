@@ -33,6 +33,28 @@ def _accepted(cfg):
 
 
 @pytest.mark.kind("regression")
+@pytest.mark.covers("commit:27fb4238c3", 'src:project/AP/LEDC.c', 'src:project/AP/LEDC.h', 'src:project/AP/ota_backup.c')
+def test_fix_27fb4238c3_not_reverted():
+    """2026-12-24 fix(ota): re-read short backup chunks and keep the OTA animation running"""
+    cfg = testkit.config()
+    if '27fb4238c3f845a67e08d3bceea982bea76f31ab' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['27fb4238c3f845a67e08d3bceea982bea76f31ab'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 27fb4238c3"
+
+
+@pytest.mark.kind("regression")
+@pytest.mark.covers("commit:0c52940d34", 'src:project/IAP/iap_modem.h', 'src:project/IAP/main.c')
+def test_fix_0c52940d34_not_reverted():
+    """2026-12-24 fix(iap): bring the modem up reliably after a power cut during an update"""
+    cfg = testkit.config()
+    if '0c52940d3440703c41036208901967793e4bf85b' in _accepted(cfg):
+        pytest.skip("accepted as refactored")
+    r = _present_ratio(cfg, DATA['0c52940d3440703c41036208901967793e4bf85b'])
+    assert r >= 0.6, f"only {r:.0%} of the lines added by this fix commit remain: fix reverted or refactored? Review commit 0c52940d34"
+
+
+@pytest.mark.kind("regression")
 @pytest.mark.covers("commit:f7a88b46ce", 'src:project/AP/Payload.c', 'src:project/AP/ota_backup.c', 'src:project/AP/ota_backup.h')
 def test_fix_f7a88b46ce_not_reverted():
     """2026-12-23 fix(ota): wait for the download to be saved, check its size, drop fixed waits"""

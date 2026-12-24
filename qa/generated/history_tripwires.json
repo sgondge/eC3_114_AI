@@ -1,5 +1,91 @@
 [
  {
+  "sha": "27fb4238c3f845a67e08d3bceea982bea76f31ab",
+  "subject": "fix(ota): re-read short backup chunks and keep the OTA animation running",
+  "date": "2026-12-24",
+  "files": {
+   "project/AP/LEDC.c": [
+    "bool loadingAnimReverse = false; /* 1.1.4: true while the cooking blocks are backed up before an update */",
+    "currentFrame = (currentFrame + (loadingAnimReverse ? (totalFrames - 1) : 1)) % totalFrames;"
+   ],
+   "project/AP/LEDC.h": [
+    "extern bool loadingAnimReverse; /* 1.1.4: loading animation backwards (ota_backup.c, backup running) */"
+   ],
+   "project/AP/ota_backup.c": [
+    "#define BK_FETCH_TRIES 4u /* reads of one chunk before the check gives up: a lost UART0 byte costs one re-read */",
+    "static void bk_yield(void) {",
+    "GPTM0_ProcessEvents();",
+    "if (updateAnimationActive && currentState == STATE_ONOFF) {",
+    "runLoadingAnimationNonBlocking();",
+    "static uint8_t hexv(char c) {",
+    "if (c >= '0' && c <= '9') return (uint8_t)(c - '0');",
+    "if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);",
+    "} else if (hexv((char)c) > 15u) {",
+    "break; /* short chunk: a data byte was lost */",
+    "(void)bk_wait('K', 500u); /* \"+CFTRANTX: 0\" and OK */",
+    "bk_pause(20); /* let the rest of the answer go by */",
+    "uint8_t h, l, tries;",
+    "if (want == 0u) {",
+    "for (tries = 0; bk_fetch(r->off, r->buf, (uint16_t)want) != want; ) {",
+    "if (++tries >= BK_FETCH_TRIES) {",
+    "return BK_EIO; /* the link is broken, not noisy */",
+    "DLOGW(DC_OTA, \"bk read %lu short, again (%u)\", (unsigned long)r->off, (unsigned int)tries);",
+    "bool ok = false;",
+    "loadingAnimReverse = true;",
+    "for (a = 0; a < 2u && !ok; a++) {",
+    "ok = (bool)(bk_write((uint16_t)n, nonce) && bk_size(BK_BIN) == len && bk_pass(false, false) == n);",
+    "bk_del(BK_BIN);",
+    "loadingAnimReverse = false;"
+   ]
+  }
+ },
+ {
+  "sha": "0c52940d3440703c41036208901967793e4bf85b",
+  "subject": "fix(iap): bring the modem up reliably after a power cut during an update",
+  "date": "2026-12-24",
+  "files": {
+   "project/IAP/iap_modem.h": [
+    "#define IAP_MDM_ON_PULSE_MS 50u /* PWRKEY to switch on (as GSMpoweron(50) in the application) */",
+    "#define IAP_MDM_OFF_PULSE_MS 2500u /* PWRKEY to switch off (as GSMreboot() in the application) */",
+    "#define IAP_MDM_STATUS_MS 10000u /* STATUS change after a PWRKEY pulse */",
+    "#define IAP_MDM_QUIET_MS 3000u /* boot messages (*ATREADY, +CPIN, SMS DONE, +CGEV) over */",
+    "#define IAP_MDM_BOOT_MAX_MS 20000u",
+    "#define IAP_MDM_ROUNDS 2u /* second round after a power cycle */",
+    "typedef struct {",
+    "int (*status_on)(void); /* STATUS pin says the modem is powered */",
+    "void (*pwrkey)(uint16_t ms); /* PWRKEY high for ms, then low */",
+    "uint32_t (*now)(void); /* milliseconds */",
+    "void (*wait_quiet)(uint32_t quiet_ms, uint32_t max_ms);",
+    "int (*at)(const char *cmd); /* 1 when the modem answered OK (with retries) */",
+    "} iap_modem_port_t;",
+    "static int iap_mdm_wait_status(const iap_modem_port_t *p, int on, uint32_t ms) {",
+    "uint32_t t = p->now();",
+    "while ((p->status_on() ? 1 : 0) != on) {",
+    "if ((p->now() - t) >= ms) {",
+    "static int iap_modem_up(const iap_modem_port_t *p) {",
+    "uint8_t round, k, trust = 1u; /* trust: STATUS followed the last PWRKEY pulse */",
+    "for (round = 0; round < IAP_MDM_ROUNDS; round++) {",
+    "for (k = 0; k < 2u && (!trust || !p->status_on()); k++) {",
+    "p->pwrkey(IAP_MDM_ON_PULSE_MS); /* a short pulse does not switch a running modem off */",
+    "(void)iap_mdm_wait_status(p, 1, IAP_MDM_STATUS_MS);",
+    "break; /* STATUS tells nothing: one pulse, then ask the modem */",
+    "if (!trust || p->status_on()) {"
+   ],
+   "project/IAP/main.c": [
+    "static int mdm_status_on(void) { return IAP_isGSMpoweredUp() ? 1 : 0; }",
+    "static void mdm_pwrkey(uint16_t ms) { IAP_GSMpoweron(ms); }",
+    "static uint32_t mdm_now(void) { return bftm0_ct; }",
+    "static void mdm_wait_quiet(uint32_t quiet_ms, uint32_t max_ms) { IAP_WaitForGSMReady(quiet_ms, max_ms); }",
+    "static int mdm_at(const char *cmd) { return IAP_SendATWithRetry(cmd, \"OK\", 3) ? 1 : 0; }",
+    "static const iap_modem_port_t iap_modem_port = { mdm_status_on, mdm_pwrkey, mdm_now, mdm_wait_quiet, mdm_at };",
+    "if (!iap_modem_up(&iap_modem_port)) {",
+    "AFIO_GPxConfig(GPIO_PB, AFIO_PIN_3, AFIO_FUN_GPIO);",
+    "AFIO_GPxConfig(GPIO_PB, AFIO_PIN_6, AFIO_FUN_GPIO);",
+    "GPIO_InputConfig(HT_GPIOB, GPIO_PIN_6, ENABLE);"
+   ]
+  }
+ },
+ {
   "sha": "f7a88b46cec54cdfb6ebbfde8075a051bd211bef",
   "subject": "fix(ota): wait for the download to be saved, check its size, drop fixed waits",
   "date": "2026-12-23",
