@@ -39,6 +39,7 @@
 #define IAP_SP_MIN    ((uint32_t)IAP_APSRAM_START)
 #define IAP_SP_MAX    ((uint32_t)IAP_APSRAM_END)
 #include "iap_update.h"
+#include "iap_modem.h"
 
 void NVIC_Configuration(void);
 void CKCU_Configuration(void);
@@ -149,6 +150,16 @@ static void IAP_WaitForGSMReady(u32 quiet_ms, u32 max_ms)
     }
     UART0_ClearRxBuffer();
 }
+
+/* ---------------------------------------------------------------------------
+ * 1.1.4: hardware side of iap_modem.h
+ * --------------------------------------------------------------------------*/
+static int mdm_status_on(void) { return IAP_isGSMpoweredUp() ? 1 : 0; }
+static void mdm_pwrkey(uint16_t ms) { IAP_GSMpoweron(ms); }
+static uint32_t mdm_now(void) { return bftm0_ct; }
+static void mdm_wait_quiet(uint32_t quiet_ms, uint32_t max_ms) { IAP_WaitForGSMReady(quiet_ms, max_ms); }
+static int mdm_at(const char *cmd) { return IAP_SendATWithRetry(cmd, "OK", 3) ? 1 : 0; }
+static const iap_modem_port_t iap_modem_port = { mdm_status_on, mdm_pwrkey, mdm_now, mdm_wait_quiet, mdm_at };
 
 /* ---------------------------------------------------------------------------
  * 1.1.4: hardware side of iap_update.h
@@ -270,39 +281,12 @@ void IAP_Download(void) {
 #endif
 
     /* ------------------------------------------------------------------
-     * Ensure GSM module is powered on
+     * 1.1.4: modem on and answering (iap_modem.h). Switched on if STATUS is
+     * off; power-cycled once if it does not answer ATE0 (after a power cut
+     * the modem is off; a hung modem stays silent with STATUS on). Waits
+     * for its boot messages to end before the first AT command.
      * ------------------------------------------------------------------ */
-    if (!IAP_isGSMpoweredUp()) {
-        IAP_GSMpoweron(50);
-        uint32_t t = bftm0_ct;
-        while (!IAP_isGSMpoweredUp() && (bftm0_ct - t) < 10000);
-
-        if (!IAP_isGSMpoweredUp()) {
-            IAP_GSMpoweron(50);
-            t = bftm0_ct;
-            while (!IAP_isGSMpoweredUp() && (bftm0_ct - t) < 10000);
-        }
-
-        if (!IAP_isGSMpoweredUp()) {
-            IAP_FailAndRetry();
-            return;
-        }
-    }
-
-    /* ------------------------------------------------------------------
-     * Wait for GSM module to finish its boot sequence.
-     * The A7682E emits *ATREADY, +CPIN, SMS DONE, +CGEV etc. for
-     * ~8-15 seconds after powering on.  We must wait for silence
-     * before sending AT commands, otherwise our commands collide with
-     * the unsolicited messages and responses get corrupted.
-     * Wait until 3 seconds of UART silence, up to 20 seconds total.
-     * ------------------------------------------------------------------ */
-    IAP_WaitForGSMReady(3000, 20000);
-
-    /* ------------------------------------------------------------------
-     * AT initialization with retry on each command
-     * ------------------------------------------------------------------ */
-    if (!IAP_SendATWithRetry("ATE0", "OK", 3)) {
+    if (!iap_modem_up(&iap_modem_port)) {
         IAP_FailAndRetry();
         return;
     }
@@ -419,12 +403,19 @@ void GPIO_Configuration(void)
   AFIO_GPxConfig(GPIO_PB, AFIO_PIN_9, AFIO_FUN_USART_UART);  // UR0TX Config AFIO mode
   AFIO_GPxConfig(GPIO_PB, AFIO_PIN_12, AFIO_FUN_USART_UART);  // UR0RX Config AFIO mode
 	
+	/* PB3: GSM PWRKEY output */
+	AFIO_GPxConfig(GPIO_PB, AFIO_PIN_3, AFIO_FUN_GPIO);
 	GPIO_DirectionConfig(HT_GPIOB, GPIO_PIN_3, GPIO_DIR_OUT);
 	GPIO_PullResistorConfig(HT_GPIOB, GPIO_PIN_3, GPIO_PR_UP);
 
-	/* PB6: GSM STATUS input - read high when module is powered up */
+	/* PB6: GSM STATUS input, low when the module is powered up.
+	 * 1.1.4 (bench 2026-12-24): the input function must be enabled, as in the application (AP/GPIO.c). Without it
+	 * the pin always reads 0, i.e. "modem on": after a power cut the modem was never switched on and the board
+	 * stayed on "----" with the application erased. */
+	AFIO_GPxConfig(GPIO_PB, AFIO_PIN_6, AFIO_FUN_GPIO);
 	GPIO_DirectionConfig(HT_GPIOB, GPIO_PIN_6, GPIO_DIR_IN);
 	GPIO_PullResistorConfig(HT_GPIOB, GPIO_PIN_6, GPIO_PR_UP);
+	GPIO_InputConfig(HT_GPIOB, GPIO_PIN_6, ENABLE);
 }
 
 void USART_Configuration(void)
