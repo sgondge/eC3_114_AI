@@ -1121,7 +1121,7 @@ void synctime(void) {
 
 static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     static char coordBuffer[64];  // Persistent buffer for coordinates
-    CLBSResult clbs = {coordBuffer, false};
+    CLBSResult res = {coordBuffer, false};
     const unsigned long CLBS_CACHE_SUCCESS_SECONDS = 300;
     const unsigned long CLBS_CACHE_FAIL_SECONDS = 60;
 
@@ -1161,11 +1161,11 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     const char *rxStr = (const char *)rxd_comm0.buffer;
     const char *clbsStart = strstr(rxStr, "+CLBS:");
     if (clbsStart == NULL) {
-        clbs.coordinates = NULL;
+        res.coordinates = NULL;
         // Update cache even on failure
-        g_last_clbs_result = clbs;
+        g_last_clbs_result = res;
         g_last_clbs_call_time = device_time;
-        return clbs;
+        return res;
     }
 
     int stat = -1;
@@ -1183,11 +1183,11 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
 
     if (matched >= 5 && stat == 0) {
         snprintf(coordBuffer, sizeof(coordBuffer), "%s,%s", lat, lon);
-        clbs.success = true;
+        res.success = true;
         g_clbs_answered = true;
         g_clbs_fail_streak = 0;
     } else {
-        clbs.coordinates = NULL;
+        res.coordinates = NULL;
     }
 
     if (matched >= 5 && strlen(date_part) > 0 && strlen(time_part) >= 6) {
@@ -1201,10 +1201,10 @@ static CLBSResult extractCoordinatesFromCLBSInternal(bool bypass_cache) {
     }
 
     // Update cache
-    g_last_clbs_result = clbs;
+    g_last_clbs_result = res;
     g_last_clbs_call_time = device_time;
 
-    return clbs;
+    return res;
 }
 
 CLBSResult extractCoordinatesFromCLBS(void) {
