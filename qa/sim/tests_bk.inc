@@ -84,12 +84,15 @@ static int bk_cook_mids_ok(void) {
 static void bk_drain(void) { for (int i = 0; i < 40 && fw_session_count() > 0; i++) { keep_on_idle(); sim_run_ms(10000); } }
 
 /* Stove on and connected, "fw" command, stove off, then n sessions stored (no upload at OFF). */
+/* Extra fields appended to the "fw" command (usageBackup tests). Set it after new_device(), which
+ * restores the RAM image and with it this variable. */
+static const char *bk_fw_extra = "";
 static void bk_request_update(int n, int cid, int fresh) {
-    char cmd[120]; uint32_t len; uint8_t *hex = make_hex(&len, 1);
+    char cmd[200]; uint32_t len; uint8_t *hex = make_hex(&len, 1);
     if (fresh) new_device();
     on_and_connect(); sim_run_ms(8000);
     modem_serve_file("fw.hex", hex, len); free(hex);
-    snprintf(cmd, sizeof cmd, "{\"ty\":\"fw\",\"cid\":%d,\"data\":\"https://ota.example/fw.hex\",\"xapi\":0}", cid);
+    snprintf(cmd, sizeof cmd, "{\"ty\":\"fw\",\"cid\":%d,\"data\":\"https://ota.example/fw.hex\",\"xapi\":0%s}", cid, bk_fw_extra);
     modem_inject_downlink(cmd);
     sim_run_ms(4000);
     sim_post(fw_press_onoff, 0); sim_run_ms(200);
@@ -185,6 +188,47 @@ static void bk_t3_15(void) {
     CHECKF(ok_certs, "cacert.pem, clientcert.pem, clientkey.pem unchanged", "");
     CHECKF(lost == 0 && fw_session_count() == 0, "every update: restored and uploaded", DETAIL("%d problem(s), stored %d", lost, fw_session_count()));
     CHECKF(connected() && !bk_done() && !bk_bin(), "connected at the end, no backup files left", DETAIL("conn %d", fw_conn_state()));
+}
+
+/* 1.1.4: "usageBackup" in the "fw" command. false: no backup, the bootloader erases the blocks. */
+static void bk_usage_backup_off(void) {
+    begin("BK-14", "fw with \"usageBackup\":0, 8 sessions stored: no backup written, update goes ahead, blocks erased");
+    new_device();
+    modem_file_put("eC3_bk.bin", (const uint8_t *)"stale", 5);      /* left over from an older attempt */
+    bk_fw_extra = ",\"usageBackup\":0";
+    bk_request_update(8, 71, 0);
+    bk_fw_extra = "";
+    bk_until_reboot(180000);
+    CHECKF(S->iap_entries == 1 && S->iap_entry_sessions == 8, "bootloader entered with the 8 sessions still in flash",
+           DETAIL("entries %d, sessions at entry %d", S->iap_entries, S->iap_entry_sessions));
+    CHECKF(!bk_bin() && !bk_done(), "no eC3_bk.bin written, the stale one deleted", "");
+
+    sim_run_ms(60000);
+    CHECKF(fw_session_count() == 0 && !bk_bin() && !bk_done(), "after the update the store is empty and nothing is restored",
+           DETAIL("stored %d", fw_session_count()));
+    CHECKF(S->hardfaults == 0, "no fault", DETAIL("%d", S->hardfaults));
+}
+
+static void bk_usage_backup_values(void) {
+    static const struct { const char *extra; int expect; } v[] = {
+        { ",\"usageBackup\":true", 1 }, { ",\"usageBackup\":1", 1 }, { ",\"usageBackup\":\"maybe\"", 1 },
+        { ",\"usageBackup\":false", 0 }, { ",\"usageBackup\":\"false\"", 0 }, { "", 1 },
+    };
+    int bad = 0; char why[160] = "";
+    begin("BK-15", "usageBackup values: true/1/absent/unreadable keep the backup, false/\"false\" skip it");
+    for (unsigned i = 0; i < sizeof v / sizeof v[0]; i++) {
+        new_device();                   /* before setting bk_fw_extra: the reset restores the RAM image */
+        bk_fw_extra = v[i].extra;
+        bk_request_update(3, 80 + (int)i, 0);
+        bk_fw_extra = "";
+        bk_until_reboot(180000);
+        sim_file_t *f = modem_file("eC3_bk.bin");
+        int backed = (f && f->len == 36 + 40 * 3);
+        if (backed != v[i].expect || S->iap_entries != 1) {
+            bad++; snprintf(why + strlen(why), sizeof why - strlen(why), "[%s: bk %d iap %d] ", v[i].extra[0] ? v[i].extra + 1 : "absent", backed, S->iap_entries);
+        }
+    }
+    CHECKF(bad == 0, "each value gives the expected backup decision, every update reaches the bootloader", DETAIL("%s", why));
 }
 
 static void bk_full_store(void) {

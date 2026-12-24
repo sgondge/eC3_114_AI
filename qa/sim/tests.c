@@ -314,7 +314,7 @@ static const test_t tests[] = {
     {"T11-09", t11_essential_math}, {"T11-10", t11_errors}, {"T11-11", t11_cem_switches}, {"T11-12", t11_cli_read},
     {"T11-13", t11_cli_erase}, {"T11-14", t11_factory_reset_key}, {"T11-15", t11_dummy}, {"T11-16", t11_essential_race}, {"T11-17", t11_current_whole_amps}, {"T11-18", t11_blocks_watch},
     {"T3-11", bk_t3_11_12}, {"T3-13", bk_t3_13}, {"T3-14", bk_t3_14}, {"T3-15", bk_t3_15}, {"BK-06", bk_full_store},
-    {"BK-07", bk_power_cut_restore}, {"BK-08", bk_write_fails}, {"BK-09", bk_read_fails}, {"BK-10", bk_keys}, {"BK-11", bk_rx_byte_lost}, {"BK-12", bk_anim_during_backup}, {"BK-13", bk_anim_direction},
+    {"BK-07", bk_power_cut_restore}, {"BK-08", bk_write_fails}, {"BK-09", bk_read_fails}, {"BK-10", bk_keys}, {"BK-11", bk_rx_byte_lost}, {"BK-12", bk_anim_during_backup}, {"BK-13", bk_anim_direction}, {"BK-14", bk_usage_backup_off}, {"BK-15", bk_usage_backup_values},
     {"T3-16", ota_bad_record_app_kept}, {"T3-17", ota_good_file_reported}, {"T3-19", ota_short_save_retried}, {"T3-20", ota_save_never_complete},
     {"T3-21", ota_save_error}, {"T3-22", ota_save_no_urc}, {"T3-23", ota_download_time},
     {"WR-01", wr_01}, {"WR-02", wr_02}, {"WR-03", wr_03}, {"WR-05", wr_05}, {"WR-06", wr_06}, {"WR-07", wr_07},
