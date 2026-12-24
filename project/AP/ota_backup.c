@@ -463,7 +463,7 @@ static bool bk_write(uint16_t n, uint32_t nonce) {
     return bk_wait('K', 10000u);
 }
 
-bool otaBackupBeforeUpdate(void) {
+bool otaBackupBeforeUpdate(bool useBackup) {
     int32_t n = Emulated_EEPROM_Read_Cooking_Session_Num();
     uint32_t len = 36u + 40u * (uint32_t)n;
     uint8_t a;
@@ -473,6 +473,12 @@ bool otaBackupBeforeUpdate(void) {
     bk_del(BK_BIN);
     bk_del(BK_DONE);
     if (n <= 0) {
+        return true;
+    }
+    if (!useBackup) {
+        /* 1.1.4: backup switched off by the "fw" command. Stale files are gone (above), so the next boot
+         * restores nothing; the blocks in flash are erased by the bootloader. */
+        DLOGW(DC_OTA, "backup off (usageBackup=0), %d block(s) will be erased by the update", (int)n);
         return true;
     }
     /* 1.1.4: the animation runs backwards while the blocks are written and checked, forwards in the rest

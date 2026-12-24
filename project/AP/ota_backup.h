@@ -7,8 +7,10 @@
 /* Before the reboot into the bootloader (fileSwitch). Deletes old backup files, writes eC3_bk.bin and
  * verifies it (size, then a full read-back with both CRCs). Two attempts.
  * Returns true when it is safe to reboot: no stored blocks, or a verified backup on the modem.
- * Returns false otherwise: the partial file is deleted and nothing in flash is touched. */
-bool otaBackupBeforeUpdate(void);
+ * Returns false otherwise: the partial file is deleted and nothing in flash is touched.
+ * 1.1.4: useBackup false ("fw" with "usageBackup":false): old backup files are still deleted, nothing is
+ * written and it returns true. The bootloader then erases the stored blocks. */
+bool otaBackupBeforeUpdate(bool useBackup);
 
 /* 1.1.4: size of the "fw" download on the modem (AT+FSATTRI): 0 = no file, 0xFFFFFFFF = no answer. */
 uint32_t otaFileSize(void);

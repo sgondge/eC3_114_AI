@@ -90,6 +90,7 @@ typedef struct {
     char data[128];  // Adjust size as needed for the expected length of data
     bool success;    // Flag to indicate successful parsing
     int xapi;        // API key flag: 0 = no API key, 1 = use API key
+    bool usageBackup; // 1.1.4: back up stored cooking blocks to the modem before the reboot (default true)
 } ParsedPayload;
 
 void Systick_Configuration(void);

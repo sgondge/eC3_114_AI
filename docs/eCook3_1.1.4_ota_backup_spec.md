@@ -145,6 +145,7 @@ Record content: the same six fields that `Emulated_EEPROM_Write_Cook_Session()` 
 2. After `otaFileLooksComplete()` returns true:
    - Delete any `eC3_bk.bin` and `eC3_bk.done` left on the modem.
    - If the store holds 0 records → go to step 4.
+   - If the `fw` command carried `"usageBackup":false` (or `0`) → go to step 4 without writing anything. The bootloader erases the stored blocks (section 13).
    - Write `eC3_bk.bin`: header, then each record read with `Emulated_EEPROM_Read_Cook_Session(i)`, encrypted and hex-encoded as it is sent. Nothing is buffered beyond one record. Restart the watchdog while sending.
 3. Verify: file size equals `36 + 40·n` (`AT+FSATTRI`), then read the file back in chunks and check both CRCs. Two attempts in total (rewrite once).
    - Verified → step 4.
@@ -272,3 +273,20 @@ The simulation does not model line rate, A7682E timing, or the watchdog. Estimat
 ### Still open for the bench
 
 Section 11 items 1 and 2, and bench checks 1–9 in section 9 on a real unit.
+
+## 13. `usageBackup` switch in the `fw` command (2026-12-24)
+
+Requested by Sagar: an optional `usageBackup` field in the `fw` command turns the backup on or off for that update.
+
+```json
+{"ty":"fw","cid":735576,"data":"https://.../114_c1_OTA_23122026.hex","usageBackup":0}
+```
+
+- Absent, `true`, `1`, `"true"`, `"1"` → backup on (default, behaviour of sections 7.1–7.3).
+- `false`, `0`, `"false"`, `"0"` → backup off: `eC3_bk.bin` / `eC3_bk.done` left from an earlier attempt are still deleted (so the next boot restores nothing stale), nothing is written, the update reboots into the bootloader and the stored blocks are erased. Debug line: `backup off (usageBackup=0), N block(s) will be erased by the update`.
+- Any other value → debug warning, backup stays on (keeping data is the safe side).
+- Not stored: it applies to the `fw` command that carries it. A new `fw` without the field is back to backup on.
+
+Code: `ParsedPayload.usageBackup` (`Utils.h`), parsed in `command_fw()` (`ota_commands.c`) with `json_get_bool`, passed as `otaBackupBeforeUpdate(bool useBackup)` from `fileSwitch()` (`main.c`).
+
+Sim: BK-14 (`usageBackup:0`, 8 blocks + a stale `eC3_bk.bin`: no file written, stale file deleted, bootloader entered, store empty after, nothing restored) and BK-15 (`true`, `1`, `"maybe"`, absent → backup; `false`, `"false"` → no backup; every case reaches the bootloader). Both pass.

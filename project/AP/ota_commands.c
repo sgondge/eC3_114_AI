@@ -145,6 +145,7 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
     parsed.cid = cid;
     parsed.success = false;  // Default to false, set true only if we have valid data
     parsed.xapi = 0;  // Default to 0 (no API key)
+    parsed.usageBackup = true;  /* 1.1.4: absent = back up the stored cooking blocks before the update */
     
     cJSON* xapi_node = json_get_opt(data, root, "xapi");
     if (xapi_node) {
@@ -156,6 +157,19 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         }
     }
     
+    /* 1.1.4: "usageBackup": true/false, 1/0 or "true"/"false"/"1"/"0". false = no backup of the stored
+     * cooking blocks before the reboot: the bootloader erases them (pre-1.1.4 behaviour). Absent or not
+     * readable as a bool: true (keep the data). */
+    cJSON* ub_node = json_get_opt(data, root, "usageBackup");
+    if (ub_node) {
+        bool ub_val;
+        if (json_get_bool(ub_node, &ub_val)) {
+            parsed.usageBackup = ub_val;
+        } else {
+            DLOGW(DC_OTA, "fw usageBackup not a bool, backup stays on");
+        }
+    }
+
     // Copy URL from JSON directly to parsed.data first (safer)
     if (d && cJSON_IsString(d) && d->valuestring && d->valuestring[0] != '\0') {
         // Copy directly to parsed.data first
@@ -177,8 +191,8 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         size_t q = strcspn(parsed.data, "?");
         char shown[64];
         strlcpy0(shown, parsed.data, (q + 1U < sizeof(shown)) ? (q + 1U) : sizeof(shown));
-        DLOG(DC_OTA, "fw url %s%s xapi=%d, waiting for stove OFF and empty store", shown,
-             parsed.data[q] ? "?<cut>" : "", parsed.xapi);
+        DLOG(DC_OTA, "fw url %s%s xapi=%d usageBackup=%d, waiting for stove OFF", shown,
+             parsed.data[q] ? "?<cut>" : "", parsed.xapi, (int)parsed.usageBackup);
     } else {
         DLOGE(DC_OTA, "fw without URL");
     }

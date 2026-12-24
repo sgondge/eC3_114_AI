@@ -1373,7 +1373,7 @@ ParsedPayload parsePayload(const char *payload) {
 
 
 ParsedPayload parsePayload(const char *payload) {
-    ParsedPayload parsed = {"", 0, "", false, 0};
+    ParsedPayload parsed = {"", 0, "", false, 0, true};
 
     if (!payload || strlen(payload) == 0) {
         return parsed;

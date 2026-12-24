@@ -182,10 +182,11 @@ void fileSwitch(void) {
 					/* 1.1.4: never hand a truncated download to the bootloader (it erases the application first). */
 					bool fileOk = (bool)((filenamePtr != NULL) && otaFileLooksComplete());
 					/* 1.1.4: the bootloader also erases the stored cooking blocks. Reboot only with none stored or
-					 * with a verified encrypted backup on the modem (ota_backup.c). Otherwise flash stays as it is. */
-					bool backupOk = (bool)(fileOk && otaBackupBeforeUpdate());
+					 * with a verified encrypted backup on the modem (ota_backup.c). Otherwise flash stays as it is.
+					 * "usageBackup":false in the "fw" command skips the backup: the blocks are erased. */
+					bool backupOk = (bool)(fileOk && otaBackupBeforeUpdate(fwUpdate.usageBackup));
 					if (backupOk) {
-							DLOG(DC_OTA, "file complete, blocks safe, reboot to IAP");
+							DLOG(DC_OTA, "file complete, %s, reboot to IAP", fwUpdate.usageBackup ? "blocks safe" : "backup off");
 							fwStatusBeforeReboot();     /* 1.1.4: the new image reports "updated" for this cid */
 							dlog_drain(30);
 							updateAnimationActive = false;  // Stop animation before reboot
