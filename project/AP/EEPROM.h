@@ -79,6 +79,9 @@ CookSession Emulated_EEPROM_Read_Cook_Session(uint32_t session_index);
 
 ErrStatus Emulated_EEPROM_Write_Cooking_Session_Num(int32_t cook_sess_count);
 int32_t Emulated_EEPROM_Read_Cooking_Session_Num(void);
+/* 1.1.4: the same count as a variable for the debugger watch window (Keil: add g_cook_blocks_stored to a Watch
+ * window, View > Periodic Window Update on). Read-only outside EEPROM.c. */
+extern volatile uint16_t g_cook_blocks_stored;
 
 void intializeCookNum(void);
 bool Emulated_EEPROM_Cook_Store_Full(void);

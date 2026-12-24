@@ -56,6 +56,13 @@ static bool g_agg_valid = false;    /* the journal holds a current aggregate */
 static CookSession g_agg;
 static uint8_t g_agj_next = 0;      /* next journal entry to write (AGJ_ENTRIES = page used up) */
 
+/* 1.1.4: cooking blocks stored (LIVE raw records + the aggregate, as Emulated_EEPROM_Read_Cooking_Session_Num()),
+ * kept up to date after every change to the store, for the debugger watch window. Only written here. */
+volatile uint16_t g_cook_blocks_stored = 0;
+static void cook_count_sync(void) {
+    g_cook_blocks_stored = (uint16_t)(g_cook_live + (g_agg_valid ? 1u : 0u));
+}
+
 /* ------------------------------------------------------------------------------------ record helpers */
 static bool rec_blank(uint32_t addr) {
     return (bool)(rw(addr) == 0xFFFFFFFFu && rw(addr + 4u) == 0xFFFFFFFFu && rw(addr + 8u) == 0xFFFFFFFFu &&
@@ -165,8 +172,10 @@ static int32_t agj_append(char pan, long onT, long offT, uint16_t pwr, float Ag,
     k = g_agj_next++;
     if (rec_write(AGJ_ENTRY_ADDR(k), pan, onT, offT, pwr, Ag, Vg) != SUCCESS) {
         (void)FLASH_ProgramWordData(AGJ_ENTRY_ADDR(k), 0u);   /* never leave a half entry that could read LIVE */
+        cook_count_sync();
         return -1;
     }
+    cook_count_sync();
     return (int32_t)k;
 }
 
@@ -257,6 +266,7 @@ static void cook_scan(void) {
     g_cook_live = (uint16_t)live;
     g_cook_scanned = true;
     g_cook_full_logged = false;
+    cook_count_sync();
     DLOG(DC_COOK, "ring head %u live %u agg %u", (unsigned int)g_cook_head, (unsigned int)g_cook_live,
          (unsigned int)(g_agg_valid ? (uint32_t)g_agg.offT : 0u));
 }
@@ -460,6 +470,7 @@ ErrStatus Emulated_EEPROM_Write_Aggregate(long onT, long offT, uint16_t pwr, flo
     }
     g_agg = rec_read(AGJ_ENTRY_ADDR((uint32_t)k));
     g_agg_valid = true;
+    cook_count_sync();
     return SUCCESS;
 }
 
@@ -475,6 +486,7 @@ ErrStatus Emulated_EEPROM_Delete_Aggregate(void) {
         return ERROR;
     }
     g_agg_valid = false;
+    cook_count_sync();
     DLOG(DC_COOK, "agg deleted");
     return SUCCESS;
 }
@@ -514,6 +526,7 @@ ErrStatus Emulated_EEPROM_Write_Cook_Session(uint32_t session_index,
         return ERROR;
     }
     g_cook_live++;
+    cook_count_sync();
     return SUCCESS;
 }
 
@@ -538,6 +551,7 @@ ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void) {
     g_agg_valid = false;
     g_cook_scanned = true;
     g_cook_full_logged = false;
+    cook_count_sync();
     DLOG(DC_COOK, "erase-all done");
     return SUCCESS;
 }
@@ -583,6 +597,7 @@ ErrStatus Emulated_EEPROM_Delete_Cook_Sessions_Range(uint32_t start_index, uint3
         }
         n++;
     }
+    cook_count_sync();
     if (ret != SUCCESS) {
         DLOGE(DC_COOK, "delete #%u..: flash write failed after %u", (unsigned int)start_index, (unsigned int)done);
     } else {
