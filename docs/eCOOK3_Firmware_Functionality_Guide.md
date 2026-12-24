@@ -322,15 +322,18 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data);
 
 | `ty` | Effect |
 | --- | --- |
-| `fw` | Store URL (+ optional `xapi`) → `updateAvailable` → HTTP download in OFF |
+| `fw` | Store URL (+ optional `xapi`, `usageBackup` default true) → `updateAvailable` → HTTP download in OFF |
 | `fota` | Build `AT+CFOTA=...` → `fotaAvailable` → modem FOTA in OFF |
-| `pu` | Patch `g_params` fields; write EEPROM if changed |
+| `pu` | Patch `g_params` fields, all or nothing (any rejected option restores the old set); write EEPROM |
 | `lb` | Set `max_power_w` + duration; cap plate power immediately |
 | `so` | Remote shutoff (`shutoff_func()`) |
 | `mr` | Force meta payload request |
 | `rd` | Reset params to defaults + EEPROM |
 | `rp` | Re-read params from flash |
 | `pg` | Placeholder (`ok: false`) |
+| `qos` | Set `mqtt_qos` (0–2) for meta / error / response publishes; cooking stays at QoS ≥ 1 |
+| `gr` | Queue GSM power cycle (PWRKEY); runs at the next stove OFF |
+| `fr` | Queue factory reset (erase stored blocks, default params, MCU reset; serial, key, ICCID fold kept); runs at the next stove OFF |
 
 Also:
 

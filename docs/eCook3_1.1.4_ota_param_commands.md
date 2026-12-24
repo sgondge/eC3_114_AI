@@ -168,7 +168,22 @@ Mixed value types (all accepted):
 
 ## 6. Related parameter commands
 
-### `fw` — firmware update status in the response (1.1.4, 2026-12-17)
+### `fw` — firmware update (options and status)
+
+```json
+{ "ty": "fw", "cid": 501, "data": "https://<host>/eCook3_OTA_TEST1.hex", "xapi": 0 }
+{ "ty": "fw", "cid": 502, "data": "https://<host>/eCook3_OTA_TEST1.hex", "xapi": 1, "usageBackup": false }
+```
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `data` | string | — | URL of the `.hex`. Missing → `ok:false`, `st:"no_url"` |
+| `xapi` | 0 / 1 | 0 | 1 adds the `X-API-Key` header to the download |
+| `usageBackup` | bool, 1/0, `"true"`/`"false"`/`"1"`/`"0"` (2026-12-24) | true | true: the stored cooking blocks are backed up encrypted to the modem before the reboot and restored by the new image; no reboot without a verified backup (`Er-b`, `st:"bk_fail"`). false: no backup, old backup files are deleted, the bootloader erases the stored blocks (lost). Any other value is ignored and the backup stays on |
+
+The update runs at the next stove OFF (download, file check, backup, reboot into the bootloader); see `eCOOK3_Firmware_Specification.md` section 11.1.
+
+#### Status in the response (1.1.4, 2026-12-17)
 
 `fw` used to answer only `ok:true/false` (URL present or not). The response now carries the update status and the firmware that is running, and the device sends further responses **with the same `cid`** as the update goes on:
 
@@ -279,7 +294,7 @@ ATEC <PIN> QOS n   MQTT QoS n = 0, 1 or 2 (2026-12-17)
 - **PIN:** 6 digits, different for every stove, worked out from the serial ID and secret key. Nothing new is stored on the device. Get it with `python utilities/sms_pin.py <serial> <secret_key_hex>` (key as 32 hex digits, bytes in flash order). On a stove whose key was never programmed (all `FF`) the PIN depends on the serial only — the tool warns.
 - **Wrong PIN:** after 5 wrong PINs, SMS commands are refused until the next MCU reset (debug log `sms … locked`).
 - **No reply SMS.** Accepted commands are queued and run exactly like the MQTT `gr` / `fr` (next stove OFF, same conditions as above). Confirm with the next meta or the debug log (`[CMD] sms GR queued…`).
-- **When SMS are read:** the modem stores every SMS in its own memory (`AT+CPMS="ME"`, `AT+CNMI=2,0`). The stove reads them while it is on and the network is up (`NETWORK_READY` or `CONNECTED`): once each time it is turned on, then every 5 min, up to 5 per pass. An SMS sent while the stove is off waits in the modem and is read on the next stove ON. Every SMS read is deleted, command or not.
+- **When SMS are read:** new SMS are stored in modem memory (`AT+CNMI=2,0`). Each pass reads SIM storage first (`AT+CPMS="SM","ME","ME"`), where the A76XX factory default put SMS that arrived before the first 1.1.4 sweep, then modem memory (`"ME"`); a SIM without SMS storage skips the first part (2026-12-17, SMS-08). The stove reads them while it is on and the network is up (`NETWORK_READY` or `CONNECTED`): once each time it is turned on, then every 5 min, up to 5 per pass. An SMS sent while the stove is off waits in the modem and is read on the next stove ON. Every SMS read is deleted, command or not.
 - **PDU mode:** SMS are read with `AT+CMGF=0` (hex). The UART0 interrupt treats any `{…}` on the line as an MQTT command, so SMS text must never cross the UART in clear. Before 1.1.4, `connect()` set text-mode direct delivery (`CMGF=1`, `CNMI=2,2`), so an SMS containing a JSON command would have been run with no check; 1.1.4 removes that.
 - Plain 7-bit and UCS2 SMS are accepted, with or without a user-data header. SMS whose PDU is over 200 hex characters (about 70+ characters of text) are not commands and are just deleted.
 - **Replay:** the PIN does not change, so anyone who sees one SMS can resend it.
@@ -309,6 +324,7 @@ ATEC <PIN> QOS n   MQTT QoS n = 0, 1 or 2 (2026-12-17)
 | 17 | `{"ty":"fw","cid":9017,...}` with a good image, stove off, wait for the reboot, stove on | `st:"queued"` at once; after the reboot and connect `{"cid":9017,"ok":true,...,"st":"updated","FW":"<new>"}` |
 | 18 | `{"ty":"fw","cid":9018,"data":"https://<host>/missing.hex"}`, stove off, then on | At the next connection `{"cid":9018,"ok":false,...,"st":"dl_fail"}`; no reboot |
 | 19 | always_on, connected: `{"ty":"pu","cid":9019,"data":{"keepAlive":300}}` | Within a few seconds the device reconnects; debug log `ka/ps changed: reconnect to apply`, `AT+CMQTTCONNECT=…,300,…` |
+| 20 | Cook to store blocks, then `{"ty":"fw","cid":9020,...,"usageBackup":false}`, stove off, wait for the reboot, stove on | `st:"queued"`; no backup file written (debug log `backup off (usageBackup=0)`); after the reboot `st:"updated"` and the session count is 0 |
 
 ---
 

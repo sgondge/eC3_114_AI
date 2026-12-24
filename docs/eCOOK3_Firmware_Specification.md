@@ -475,149 +475,176 @@ The SIM ICCID is retrieved via AT+ICCID and stored as the device SID (subscriber
 
 ## 10. OTA Command Framework
 
+Full command reference with test examples: [eCook3_1.1.4_ota_param_commands.md](eCook3_1.1.4_ota_param_commands.md).
+
 ### 10.1 Command Protocol
 
-The device receives JSON-formatted commands via MQTT subscription. Commands arrive on UART0 from the GSM module and are parsed by a circular-buffer JSON extractor in the main loop (`process_uart_json_messages`). Each command has the structure:
+The device subscribes to topic `<serial_number>` (QoS 1). Commands arrive on UART0 from the GSM module; a framer in the UART0 interrupt captures each JSON object into a message ring and the main loop parses it (`process_uart_json_messages`). Each command has the structure:
 
 {"ty":"<command>","cid":<correlation_id>, ... command-specific fields ... }
 
-The JSON framer captures from the first `{` to the first `}` in the stream and does not track brace nesting. Commands must therefore be sent as a **single flat JSON object** — nested objects (e.g. a `"data":{...}` block) are truncated at the inner `}` and rejected by the parser. All command-specific fields (including every `pu` parameter) are read from the top level of the object; the `data` field, where used, must be a string or number, never an object.
+Command-specific fields can be sent at the top level or inside a `"data":{...}` object; keys are looked up in `data` first, then at the root. Since 1.1.4 the framer counts brace depth outside JSON strings, so nested objects are accepted (before 1.1.4 they were cut at the first `}` and dropped). A capture is dropped if a modem URC line (`\n+...`) arrives inside it, if it is nested deeper than 8 levels, or if it is longer than 320 bytes.
 
 Constraints:
 
 - `ty` must be a string and `cid` must be a number, or the message is ignored.
-- Duplicate commands (same `cid` as the previous one) are rejected (`last_cid` guard).
-- Max accepted message length is 320 bytes (`MAX_JSON_SIZE`); up to 3 messages are processed per main-loop pass.
+- A command with the same `cid` as the previous one is ignored without a response (`last_cid` guard, starts at -1).
+- Max message length is 320 bytes (`MAX_JSON_SIZE`). Up to 3 messages are processed per main-loop pass, none while a publish is waiting for its `+CMQTTPUB` result, and only one more after a command response has been written.
+- Integer options take a whole JSON number or a string of digits only: `600.9`, `"abc"` and `"5x"` are rejected (1.1.4). Booleans take `true`/`false`, a number (0 = false) or `"true"`/`"false"`/`"TRUE"`/`"FALSE"`/`"1"`/`"0"`.
 
-Every command publishes an acknowledgement to topic `resp/<serial_number>` containing at least `{"cid":<id>,"ok":<bool>,"sid":<serial>}`. For `pu` and `rp` the response also embeds the full current parameter set under `params`.
+Every command publishes an acknowledgement to topic `resp/<serial_number>` containing at least `{"cid":<id>,"ok":<bool>,"sid":<serial>}`. `pu`, `rp` and `qos` also embed the full parameter set under `params` (10.4.10); `fw` adds `st` and `FW` (10.4.11). Since 1.1.4 the last response is kept until the broker acknowledges it: if it cannot be written (MQTT not connected, another publish in flight) or its `+CMQTTPUB` reports an error, it is sent again when the link is free, 3 sends in all. Only the newest response is kept.
 
 ### 10.2 Supported Commands
 
 | Command | Type Code | Parameters | Description |
 | --- | --- | --- | --- |
-| Firmware Update | fw | data: URL string, xapi: 0\|1 | Triggers HTTP download of .hex firmware file to GSM filesystem, then reboots into IAP for flashing |
-| FOTA Update | fota | data: URL, usr, pwd | Triggers GSM module native FOTA via AT+CFOTA |
-| Parameter Update | pu | keepAlive, payloadMode, connStrategy, etc. | Updates runtime parameters and persists to EEPROM |
-| Load Balancer | lb | maxPower: 0–10, duration: seconds | Caps maximum power level. Immediately clamps running plates. |
+| Firmware Update | fw | data: URL string, xapi: 0\|1, usageBackup: true\|false (optional, default true) | Downloads the .hex to the GSM filesystem at stove OFF, backs up stored cooking blocks, reboots into IAP. Status reported in the response (`st`) |
+| FOTA Update | fota | data: URL, usr, pwd | GSM module native FOTA via AT+CFOTA, at stove OFF |
+| Parameter Update | pu | keepAlive, payloadMode, connStrategy, ... (10.3) | Updates runtime parameters, all or nothing, and persists them to flash |
+| QoS | qos | qos (or data): 0\|1\|2 | Sets the MQTT QoS of telemetry publishes (1.1.4) |
+| Load Balancer | lb | maxPower (or max_power, or data): 0–10, duration: seconds | Caps maximum power level. Immediately clamps running plates |
 | Shutoff | so | None | Immediate remote stove shutoff |
-| Meta Request | mr | None | Forces immediate transmission of 24-hour meta payload |
+| Meta Request | mr | None | Queues a meta payload for the next publish slot |
 | Reset Defaults | rd | None | Resets all runtime parameters to factory defaults |
-| Read Params | rp | None | Re-reads runtime parameters from EEPROM |
-| PayGo | pg | None | Placeholder for future pay-as-you-go functionality |
+| Read Params | rp | None | Re-reads runtime parameters from flash and returns them |
+| GSM Reboot | gr | None | Power-cycles the GSM module (PWRKEY) at the next stove OFF (1.1.4) |
+| Factory Reset | fr | None | At the next stove OFF: erases stored cooking blocks, resets parameters to defaults, resets the MCU. Serial, secret key and ICCID fold are kept (1.1.4) |
+| PayGo | pg | None | Placeholder for future pay-as-you-go functionality (`ok:false`) |
+
+`gr`, `fr` and `qos` can also be sent by SMS (10.4.15).
 
 ### 10.3 Runtime Parameters (pu command)
 
-The pu command can update any combination of the following parameters. Changes are persisted to flash at address 0x00002C20 via Emulated_EEPROM_Write_RuntimeParams().
+The pu command can update any combination of the following parameters. Since 1.1.4 it is all or nothing: if any option is rejected, or the parameters cannot be written to flash, every parameter keeps its earlier value and the response is `ok:false`. Changes are persisted to flash at address 0x00002C20 via Emulated_EEPROM_Write_RuntimeParams(). Options are processed in the order below, not message order; unknown keys are ignored.
 
 | Parameter | JSON Key | Default | Description |
 | --- | --- | --- | --- |
-| Keep Alive | keepAlive | 600s | MQTT keep-alive interval (10–86400 seconds) |
+| Keep Alive | keepAlive | 600 s | MQTT keep-alive, 10–1200 s (1.1.4; was 10–86400 although the connection never used more than 1200). A change is applied on the live connection |
+| Persistent Flag | persistentFlag | 0 | 0 or 1, MQTT clean/persistent session. A change is applied on the live connection |
 | Payload Mode | payloadMode | all | "all": full session data, "essential": aggregated only |
-| Connection Strategy | connStrategy | on_demand | "always_on", "on_demand", or "once" |
+| Connection Strategy | connStrategy | on_demand | "always_on", "on_demand", or "once" (one completed upload per UTC day) |
+| Meta Interval | metaIntervalS | 86400 s | Interval between meta payloads (1–86400 seconds) |
+| Meta Frequency | metaFreqHz | — | Alternative to metaIntervalS, (0, 1] Hz, converted to whole seconds; overrides metaIntervalS in the same command |
 | Send Cooking Sessions | sendCookingSessions | true | Enable/disable cooking session payload transmission |
 | Send Errors | sendErrors | true | Enable/disable error payload transmission |
 | Send Meta | sendMeta | true | Enable/disable meta payload transmission |
-| Meta Interval | metaIntervalS | 86400s | Interval between meta payloads (1–86400 seconds) |
-| Persistent Flag | persistentFlag | 0 | 0 or 1, controls persistent connection behavior |
-| Num Cooking Blocks | numCookBlock | 2 | Number of cooking session blocks per payload (1–10) |
+| Num Cooking Blocks | numCookBlock | 2 | Cooking session blocks per "all"-mode payload (1–10) |
+| MQTT QoS | qos | 1 | QoS of meta, error and response publishes, 0–2. Cooking data is always published with QoS 1 or 2 (1.1.4) |
+
+`lb` sets the max power (default 10) and its expiry; `rd` restores every default above.
 
 ### 10.4 OTA Command Examples
 
-All examples are shown pretty-printed; transmit them as a single-line flat object. Replace `<cid>` with a fresh correlation id on every send (a repeated `cid` is ignored).
+All examples are shown pretty-printed; transmit them as one line. Replace `<cid>` with a fresh correlation id on every send (a repeated `cid` is ignored).
 
 #### 10.4.1 Firmware Update (`fw`)
 
-Downloads a `.hex` over HTTP and reboots into IAP to flash it. `xapi:1` adds the `X-API-Key` header during download.
+Downloads a `.hex` over HTTP and reboots into IAP to flash it (section 11.1). `xapi:1` adds the `X-API-Key` header during download.
+
+`usageBackup` (1.1.4, optional) decides whether the stored cooking blocks are backed up to the modem before the reboot and restored afterwards (`docs/eCook3_1.1.4_ota_backup_spec.md`):
+
+| `usageBackup` | Effect |
+|---|---|
+| absent, `true`, `1`, `"true"`, `"1"` | Backup on (default). No reboot without a verified backup (`Er-b` on failure, `st:"bk_fail"`). |
+| `false`, `0`, `"false"`, `"0"` | Backup off. Old backup files are deleted, nothing is written, and the bootloader erases the stored blocks (they are lost). |
+| any other value | Ignored with a debug warning: backup stays on. |
 
 ```json
 {"ty":"fw","cid":101,"data":"https://example.com/fw/eCook3_OTA_TEST1.hex","xapi":0}
+{"ty":"fw","cid":102,"data":"https://example.com/fw/eCook3_OTA_TEST1.hex","xapi":0,"usageBackup":0}
 ```
+
+The response carries the update status; see 10.4.11.
 
 #### 10.4.2 GSM FOTA Update (`fota`)
 
-Triggers the A7682E native FOTA via `AT+CFOTA=0,1,"<url>","<usr>","<pwd>"`. `usr`/`pwd` are optional (default empty).
+Triggers the A7682E native FOTA via `AT+CFOTA=0,1,"<url>","<usr>","<pwd>"` at the next stove OFF. `usr`/`pwd` are optional (default empty).
 
 ```json
-{"ty":"fota","cid":102,"data":"https://example.com/fota/delta.bin","usr":"otauser","pwd":"otapass"}
+{"ty":"fota","cid":103,"data":"https://example.com/fota/delta.bin","usr":"otauser","pwd":"otapass"}
 ```
 
 #### 10.4.3 Parameter Update (`pu`)
 
-Updates one or more runtime parameters; all are optional and applied together. Parameters are top-level keys (NOT nested in `data`). Persisted to flash only when at least one valid parameter is applied.
+Updates one or more runtime parameters (10.3), all or nothing. Parameters can be top-level keys or inside `data`.
 
 Single parameter (number of cooking session blocks per payload, 1–10):
 
 ```json
-{"ty":"pu","cid":103,"numCookBlock":5}
+{"ty":"pu","cid":104,"numCookBlock":5}
+{"ty":"pu","cid":105,"data":{"numCookBlock":5}}
 ```
 
 Multiple parameters at once:
 
 ```json
-{"ty":"pu","cid":104,"keepAlive":600,"payloadMode":"all","connStrategy":"on_demand","metaIntervalS":86400,"persistentFlag":0,"sendCookingSessions":true,"sendErrors":true,"sendMeta":true,"numCookBlock":2}
+{"ty":"pu","cid":106,"keepAlive":600,"payloadMode":"all","connStrategy":"on_demand","metaIntervalS":86400,"persistentFlag":0,"sendCookingSessions":true,"sendErrors":true,"sendMeta":true,"numCookBlock":2,"qos":1}
 ```
 
 Accepted keys, types and ranges:
 
 | JSON Key | Type | Accepted Values | Notes |
 | --- | --- | --- | --- |
-| keepAlive | int | 10 – 86400 | MQTT keep-alive seconds |
-| payloadMode | string | "all", "essential" | Full vs aggregated cooking payload |
-| connStrategy | string | "always_on", "on_demand", "once" | Connection FSM mode |
+| keepAlive | int | 10 – 1200 | MQTT keep-alive seconds; applied on the live connection |
+| persistentFlag | int | 0, 1 | MQTT clean/persistent session flag; applied on the live connection |
+| payloadMode | string | "all", "essential" | Case-sensitive |
+| connStrategy | string | "always_on", "on_demand", "once" | Case-sensitive |
 | metaIntervalS | int | 1 – 86400 | Meta payload interval (seconds) |
-| metaFreqHz | number | (0, 10] | Alternative to metaIntervalS; interval = 1/Hz (min 100 ms) |
-| persistentFlag | int | 0, 1 | MQTT clean/persistent session flag |
+| metaFreqHz | number or string | (0, 1] | Interval = 1/Hz rounded to whole seconds, at most 86400 |
 | sendCookingSessions | bool | true/false, 1/0, "true"/"false" | Enable cooking payloads |
-| sendErrors | bool | true/false, 1/0 | Enable error payloads |
-| sendMeta | bool | true/false, 1/0 | Enable meta payloads |
-| numCookBlock | int | 1 – 10 | Cooking session blocks per payload (default 2) |
+| sendErrors | bool | as above | Enable error payloads |
+| sendMeta | bool | as above | Enable meta payloads |
+| numCookBlock | int | 1 – 10 | Cooking blocks per "all"-mode payload (default 2). Essential mode sends as soon as one block is stored |
+| qos | int | 0 – 2 | MQTT QoS (default 1) |
+
+A rejected example, nothing changes: `{"ty":"pu","cid":107,"keepAlive":300,"numCookBlock":20}` → `ok:false`, `ka` stays at its old value.
 
 > A `numCookBlock` change applied mid-upload takes effect on the next drain cycle; the in-progress cycle keeps its snapshotted block size.
 
 #### 10.4.4 Load Balancer / Max Power (`lb`)
 
-Caps the maximum power level (0–10) and immediately clamps any running plate. `duration` (seconds) is optional; if omitted or 0, the default load-balancer duration (60 s) is applied.
+Caps the maximum power level (0–10) and immediately clamps any running plate (boost is switched off when the cap is below 10). `duration` (seconds) is optional; if omitted or 0, the default load-balancer duration (60 s) is applied. When it expires the cap returns to 10.
 
 ```json
-{"ty":"lb","cid":105,"maxPower":6,"duration":3600}
+{"ty":"lb","cid":108,"maxPower":6,"duration":3600}
 ```
 
 The cap may also be sent directly in `data` as an integer:
 
 ```json
-{"ty":"lb","cid":106,"data":5}
+{"ty":"lb","cid":109,"data":5}
 ```
 
 #### 10.4.5 Remote Shutoff (`so`)
 
-Immediately shuts the stove off (closes sessions, returns to STATE_ONOFF). No parameters.
+Immediately shuts the stove off (closes sessions, returns to STATE_ONOFF). No parameters. With `on_demand` or `once` the MQTT link is torn down at shutoff, so the response may not reach the broker.
 
 ```json
-{"ty":"so","cid":107}
+{"ty":"so","cid":110}
 ```
 
 #### 10.4.6 Meta Request (`mr`)
 
-Forces an immediate meta/24-hour payload transmission. No parameters.
+Makes a meta payload due now; it is sent in the next free publish slot (also when `sendMeta` is false). No parameters.
 
 ```json
-{"ty":"mr","cid":108}
+{"ty":"mr","cid":111}
 ```
 
 #### 10.4.7 Reset to Defaults (`rd`)
 
-Resets all runtime parameters to factory defaults and persists them. No parameters.
+Resets all runtime parameters to the defaults in 10.3 and persists them. The stored ICCID fold (used in `mid`) is kept. No parameters.
 
 ```json
-{"ty":"rd","cid":109}
+{"ty":"rd","cid":112}
 ```
 
 #### 10.4.8 Read Parameters (`rp`)
 
-Re-reads runtime parameters from EEPROM and returns the full set in the response. No parameters.
+Re-reads runtime parameters from flash and returns the full set in the response. No parameters.
 
 ```json
-{"ty":"rp","cid":110}
+{"ty":"rp","cid":113}
 ```
 
 #### 10.4.9 PayGo (`pg`)
@@ -625,16 +652,16 @@ Re-reads runtime parameters from EEPROM and returns the full set in the response
 Reserved placeholder; currently responds `ok:false`. No parameters.
 
 ```json
-{"ty":"pg","cid":111}
+{"ty":"pg","cid":114}
 ```
 
-#### 10.4.10 Parameter Response (`pu` / `rp`)
+#### 10.4.10 Parameter Response (`pu` / `rp` / `qos`)
 
-Acknowledgements for `pu` and `rp` are published to `resp/<serial_number>` with the current parameters embedded:
+Acknowledgements for `pu`, `rp` and `qos` are published to `resp/<serial_number>` with the current parameters embedded:
 
 ```json
 {
-  "cid": 110,
+  "cid": 113,
   "ok": true,
   "sid": 542530001,
   "params": {
@@ -645,34 +672,107 @@ Acknowledgements for `pu` and `rp` are published to `resp/<serial_number>` with 
     "mp": 10,
     "mpi": 86400,
     "CEM": "1X1X1",
-    "ncb": 2
+    "ncb": 2,
+    "qos": 1
   }
 }
 ```
 
-Response key mapping: `ka`=keepAlive, `ps`=persistentFlag, `pm`=payloadMode, `cs`=connStrategy, `mp`=maxPower, `mpi`=metaIntervalS, `CEM`=sendCookingSessions×sendErrors×sendMeta (each 1/0), `ncb`=numCookBlock.
+Response key mapping: `ka`=keepAlive, `ps`=persistentFlag, `pm`=payloadMode, `cs`=connStrategy, `mp`=maxPower, `mpi`=metaIntervalS, `CEM`=sendCookingSessions×sendErrors×sendMeta (each 1/0), `ncb`=numCookBlock, `qos`=MQTT QoS.
+
+#### 10.4.11 Firmware Update Status (`fw` response, 1.1.4)
+
+The `fw` response carries the update status `st` and the running firmware `FW`. Later statuses are sent with the same `cid`:
+
+```json
+{"cid":101,"ok":true,"sid":542530001,"st":"queued","FW":"1.1.4_cl_t1"}
+```
+
+| `st` | `ok` | When it is sent |
+|---|---|---|
+| `queued` | true | At once: URL accepted, the update waits for stove OFF |
+| `no_url` | false | At once: no URL in the command |
+| `dl_fail` | false | Download failed after 5 tries. Sent at the next connection |
+| `file_bad` | false | Downloaded file missing or incomplete. Sent at the next connection |
+| `bk_fail` | false | Backup of the stored blocks not verified, update dropped (`Er-b`). Sent at the next connection |
+| `updated` | true | First connection after the reboot into the new image; `FW` is the new version |
+| `iap_fail` | false | First connection after the reboot: the bootloader did not apply the image and the old one is running |
+
+The update runs at stove OFF, when MQTT is not allowed, so later statuses wait for the next stove ON. `updated` / `iap_fail` survive the reboot (the cid is stored in the runtime parameters as `fw_cid`, plus a marker word at 0x18BFC that the bootloader erases with the application); `dl_fail`, `file_bad` and `bk_fail` are RAM only and lost on a reset before the next connection.
+
+#### 10.4.12 QoS (`qos`, 1.1.4)
+
+Sets the MQTT QoS of meta, error and response publishes and stores it. Cooking data is always published with QoS 1 or 2, because stored blocks are erased only on their PUBACK. The value may be sent as `qos`, as `data`, or inside `data`:
+
+```json
+{"ty":"qos","cid":115,"qos":2}
+{"ty":"qos","cid":116,"data":0}
+```
+
+#### 10.4.13 GSM Reboot (`gr`, 1.1.4)
+
+Queues a GSM module power cycle (PWRKEY), the same as the factory long left-plate hold. Response `ok:true` = queued.
+
+```json
+{"ty":"gr","cid":117}
+```
+
+#### 10.4.14 Factory Reset (`fr`, 1.1.4)
+
+Queues a firmware factory reset: all stored cooking blocks are erased, runtime parameters go to the defaults, then the MCU resets. Serial ID, secret key and ICCID fold are kept. Response `ok:true` = queued.
+
+```json
+{"ty":"fr","cid":118}
+```
+
+`gr` and `fr` run at the next stove OFF, at least 5 s after it, once no publish, cook upload, `fw` or `fota` owns the modem; cooking is never interrupted. If both are queued, `gr` runs first. Requests are held in RAM, so a reset before stove OFF drops them, and a `fw` reboot drops a queued `fr`. There is no completion message (MQTT is not connected at OFF); check the next meta.
+
+#### 10.4.15 SMS Commands (1.1.4)
+
+For stoves that cannot be reached over MQTT. Text, any case and spacing; no reply SMS:
+
+```
+ATEC <PIN> GR      GSM reboot (queued like the MQTT gr)
+ATEC <PIN> FR      factory reset (queued like the MQTT fr)
+ATEC <PIN> QOS n   MQTT QoS n = 0, 1 or 2, applied at once and stored
+```
+
+- PIN: 6 digits per stove, derived from the serial ID and secret key; `python utilities/sms_pin.py <serial> <secret_key_hex>`. After 5 wrong PINs, SMS commands are refused until the next MCU reset.
+- SMS are read in PDU mode (no SMS text crosses UART0, where `{...}` would be taken as an MQTT command) while the stove is on and the network is up: at each stove ON, then every 5 min, up to 5 per pass. SIM storage (`SM`) is read first, then modem memory (`ME`); new SMS are stored in `ME`. Every SMS read is deleted, command or not.
 
 ## 11. OTA Firmware Update Process
 
 ### 11.1 HTTP-Based OTA (fw command)
 
-The firmware update process follows a multi-stage pipeline triggered by the “fw” OTA command:
+The firmware update follows a multi-stage pipeline triggered by the `fw` OTA command (1.1.4):
 
-- Stage 1 – Command Reception: The “fw” JSON command is parsed and the firmware URL is stored. updateAvailable flag is set.
-- Stage 2 – GSM Reset: When the stove is in STATE_ONOFF, the GSM module is reset (AT+CRESET) to ensure a clean HTTP session. A loading animation plays on the 7-segment display.
-- Stage 3 – HTTP Download: After a 25-second delay, fwDownload() configures SSL (TLS 1.2, SNI enabled, RTC time ignored), initialises HTTP, sets the firmware URL, and triggers AT+HTTPACTION=0 (GET). Retries up to 5 times on failure.
-- Stage 4 – File Storage: On HTTP 200, the response is saved to the GSM module filesystem via AT+HTTPREADFILE="eCook3_OTA_TEST1.hex".
-- Stage 5 – IAP Reboot: BOOT_MODE is set to BOOT_MODE_IAP (0x55AAFAF5) in SRAM, and NVIC_SystemReset() is called.
-- Stage 6 – Bootloader Flashing: The IAP bootloader reads the .hex file from the GSM filesystem via UART0 AT+FSREAD, parses Intel HEX records, erases the AP flash region, and programs the new firmware.
-- Stage 7 – Reboot to AP: On success, BOOT_MODE is set to BOOT_MODE_AP and the device resets into the new firmware.
+- Stage 1 – Command Reception: the URL, `xapi` and `usageBackup` are stored, `updateAvailable` is set and the response `st:"queued"` is published.
+- Stage 2 – Wait: the update starts when the stove is in STATE_ONOFF, the `fw` response has its `+CMQTTPUB` result (at most 65 s) and no cooking publish is in flight. Stored sessions no longer hold it back (they are backed up in stage 6).
+- Stage 3 – GSM Reset: the GSM module is reset (`AT+CRESET`) for a clean HTTP session. A loading animation plays on the 7-segment display.
+- Stage 4 – HTTP Download: after 25 s, fwDownload() deletes any old file, configures SSL (TLS 1.2, SNI enabled, RTC time ignored), initialises HTTP, sets the URL and sends `AT+HTTPACTION=0` (GET), waiting up to 120 s. Each set-up command continues as soon as the modem answers. Up to 5 tries.
+- Stage 5 – File Storage: on HTTP 200 the body is saved with `AT+HTTPREADFILE="eCook3_OTA_TEST1.hex"`. The firmware waits for the `+HTTPREADFILE:` line (up to 60 s) and the saved size must equal the HTTP length; otherwise the partial file is deleted and the try repeated. After 5 failed tries: `st:"dl_fail"`.
+- Stage 6 – Checks before the reboot: the file must be at least 20,000 bytes and end with the Intel HEX end-of-file record (`file_bad` otherwise). Unless `usageBackup` is false, the stored cooking blocks are written encrypted to the modem file system and read back (`docs/eCook3_1.1.4_ota_backup_spec.md`); if the backup is not verified, `Er-b` blinks, the file is deleted, the update is dropped and nothing in flash is touched (`bk_fail`).
+- Stage 7 – IAP Reboot: the `fw` cid is stored for the new image, a marker word is written at 0x18BFC, BOOT_MODE is set to BOOT_MODE_IAP (0x55AAFAF5) in SRAM, and NVIC_SystemReset() is called.
+- Stage 8 – Bootloader Flashing (section 11.3): the bootloader brings the modem up, reads and checks the whole file, erases the application region, programs it, verifies it and starts it.
+- Stage 9 – First boot of the new image: the backup is restored to flash and deleted once uploaded, the firmware file on the modem is deleted, and the next connection reports `st:"updated"` (or `iap_fail` if the marker word is still set).
+
+Stoves in the field keep their bootloader (it cannot be replaced over OTA); for them stage 8 is the bootloader they shipped with, which checks nothing before erasing, so the application-side checks of stage 6 are what protect them.
 
 ### 11.2 FOTA-Based OTA (fota command)
 
-The alternative FOTA path uses the A7682E module’s native delta-update capability via AT+CFOTA. The GSM module manages the entire download and dual-reboot process autonomously. This updates the GSM module’s own firmware rather than the MCU application.
+The alternative FOTA path uses the A7682E module's native delta-update capability via AT+CFOTA. The GSM module manages the entire download and dual-reboot process autonomously. This updates the GSM module's own firmware rather than the MCU application.
 
-### 11.3 IAP Bootloader Security
+### 11.3 IAP Bootloader (1.1.4)
 
-The IAP bootloader supports ARC4 encryption for firmware images, a 64-byte command key for authentication, and digest verification of programmed data. These features are enabled via iap_config.h flags (ARC4_DECRYPTION_EN, COMMAND_KEY_EN, DIGEST_CHECK_EN). If flash has been erased but programming fails, the bootloader retries indefinitely since there is no valid AP to fall back to.
+The 1.1.4 bootloader (`project/IAP/main.c`, `iap_update.h`, `iap_modem.h`; spec `docs/eCook3_1.1.4_ota_improvements_spec.md`) goes on stoves flashed with e-Link32:
+
+- Modem bring-up: the STATUS pin (PB6) is configured as an input and not trusted on its own; PWRKEY is pulsed when the modem is off or does not answer `ATE0`, with a 2.5 s power cycle as the last resort.
+- Pass 1: the whole Intel HEX file is read and checked (record checksums, record types, ascending addresses inside the application range, end-of-file record, a plausible stack pointer and reset vector) and a CRC-32 is built. Nothing is erased; a file that fails leaves the application in flash running (`iap_fail`).
+- Erase and pass 2: the application range is erased and the file is read again and programmed, except the first two words.
+- Verify: the CRC-32 of flash must equal the one from pass 1; then the reset vector and, last, the stack pointer are programmed. Until then 0x3000 reads 0xFFFFFFFF and IAP_Go() refuses to start a half-programmed image, so after a power cut the update runs again from the file kept on the modem.
+- Reads are 225 characters (five records) with no fixed wait; a damaged part is read again up to 3 times. If flash has been erased but programming fails, the bootloader retries indefinitely since there is no valid AP to fall back to.
+
+The `ARC4_DECRYPTION_EN`, `COMMAND_KEY_EN` and `DIGEST_CHECK_EN` flags in `iap_config.h` belong to Holtek's IAP host protocol and are not used by the modem OTA path.
 
 ## 12. MQTT Payload Structure
 
