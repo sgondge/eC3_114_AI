@@ -41,3 +41,7 @@ cppcheck/build/
 *.tmp
 *.swp
 
+
+# Keil preprocessor intermediates (IAP build)
+*.__i
+*._ia
