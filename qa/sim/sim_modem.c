@@ -19,7 +19,7 @@ void modem_reset_defaults(void) {
     S->m_csclk_cmds = 0; S->m_resets = 0; S->m_data_expect = 0; S->m_line_len = 0; S->m_swallow_crlf = 0;
     S->m_http_status = 200; S->m_at_count = 0; S->m_qos_last = -1; S->pub_ok_delay_ms = 0;
     S->wire_rd = S->wire_wr = 0;
-    S->m_rx_left = 0; S->m_cftranrx_fail = 0; S->m_cftranrx_fail_n = 0; S->m_cftrantx_fail_n = 0; S->m_fsrename_unsupported = 0;
+    S->m_rx_left = 0; S->m_cftranrx_fail = 0; S->m_cftranrx_fail_n = 0; S->m_cftrantx_fail_n = 0; S->m_cftrantx_drop_n = 0; S->m_fsrename_unsupported = 0;
     S->m_readfile_fail_n = S->m_readfile_short_n = S->m_readfile_silent_n = 0; S->m_readfile_cmds = 0;
     S->m_cftranrx_cmds = S->m_cftrantx_cmds = 0;
     memset(S->urc, 0, sizeof(S->urc));
@@ -250,7 +250,8 @@ static void handle_line(char *l) {
             ok(); return;
         }
         snprintf(b, sizeof b, "\r\n+CFTRANTX: DATA,%u\r\n", len); wire_puts(b);
-        for (unsigned i = 0; i < len; i++) { S->wire[S->wire_wr] = f->data[off + i]; S->wire_wr = (S->wire_wr + 1) % SIM_WIRE_SIZE; }
+        unsigned drop = (len > 0 && knob(&S->m_cftrantx_drop_n)) ? len / 2 : 0xFFFFFFFFu;   /* the modem sent it, the MCU never saw it */
+        for (unsigned i = 0; i < len; i++) { if (i == drop) continue; S->wire[S->wire_wr] = f->data[off + i]; S->wire_wr = (S->wire_wr + 1) % SIM_WIRE_SIZE; }
         wire_puts("\r\n+CFTRANTX: 0\r\n"); ok(); return;
     }
     ok();   /* every other command: accepted */

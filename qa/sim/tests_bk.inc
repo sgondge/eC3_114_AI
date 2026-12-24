@@ -278,3 +278,58 @@ static void bk_keys(void) {
     sim_run_ms(60000);
     CHECKF(plain == 0 && bk_same_as_snapshot(), "provisioned secret key: file unreadable, restore exact", DETAIL("plaintext %d, stored %d", plain, fw_session_count()));
 }
+
+static void bk_rx_byte_lost(void) {
+    begin("BK-11", "A byte of a read-back chunk is lost on the MCU's UART: chunk read again, backup kept, no Er-b (bench log 2026-12-23)");
+    bk_request_update(200, 52, 1);                 /* 200 records = 8,036 characters = 41 reads per check */
+    S->m_cftrantx_drop_n = 1;                      /* one chunk of the verify read-back arrives one byte short */
+    bk_until_reboot(180000);
+    CHECKF(S->iap_entries == 1 && S->m_cftranrx_cmds == 1, "lost byte caught and that chunk read again: first write verified, update runs",
+           DETAIL("entries %d, writes %u", S->iap_entries, S->m_cftranrx_cmds));
+    CHECKF(S->seg_erb_shows == 0, "no Er-b", DETAIL("shown %u times", S->seg_erb_shows));
+    S->m_cftrantx_drop_n = 2;                      /* and twice more in the restore after the reboot */
+    sim_run_ms(60000);
+    CHECKF(bk_same_as_snapshot() && bk_done(), "restore also re-reads short chunks: all 200 records back", DETAIL("stored %d", fw_session_count()));
+    bk_request_update(10, 53, 1);
+    S->m_cftrantx_drop_n = -1;                     /* every read short: the modem link is broken, not noisy */
+    sim_run_ms(120000);
+    CHECKF(S->iap_entries == 0 && bk_same_as_snapshot() && !bk_bin() && S->seg_erb_shows >= 5,
+           "reads never complete: still no bootloader, sessions kept, no partial file, Er-b",
+           DETAIL("entries %d, stored %d, Er-b %u", S->iap_entries, fw_session_count(), S->seg_erb_shows));
+}
+
+static void bk_anim_during_backup(void) {
+    begin("BK-12", "OTA loading animation keeps running while the cooking blocks are written to and read back from the modem");
+    bk_request_update(600, 54, 1);                 /* 600 records: 24,036 characters written, 121 reads in the check */
+    S->anim_bk_gap_max_ms = 0;
+    uint32_t f0 = S->anim_frames;
+    bk_until_reboot(300000);
+    uint32_t tail = (S->anim_last_ms > S->m_cftranrx_ms) ? S->iap_entry_ms - S->anim_last_ms : S->iap_entry_ms - S->m_cftranrx_ms;
+    uint32_t gap = (tail > S->anim_bk_gap_max_ms) ? tail : S->anim_bk_gap_max_ms;
+    CHECKF(S->iap_entries == 1, "backup verified, update runs", DETAIL("entries %d", S->iap_entries));
+    CHECKF(gap <= 400u, "display never stands still for more than 400 ms during the backup (frames every 150 ms)",
+           DETAIL("longest pause %u ms, backup took %u ms, frames %u", gap, S->iap_entry_ms - S->m_cftranrx_ms, S->anim_frames - f0));
+    bk_request_update(10, 55, 1);
+    S->m_cftranrx_fail = 1; S->m_cftranrx_fail_n = -1;
+    sim_run_ms(120000);
+    CHECKF(S->seg_erb_shows >= 5, "a failed backup still ends with Er-b, not the animation", DETAIL("Er-b %u", S->seg_erb_shows));
+}
+
+
+static void bk_anim_direction(void) {
+    begin("BK-13", "OTA animation runs backwards during the cooking-block backup only, forwards in the rest of the update");
+    bk_request_update(600, 56, 1);
+    bk_until_reboot(300000);
+    CHECKF(S->iap_entries == 1 && S->anim_rev >= 5 && S->anim_fwd_in_bk == 0, "every frame of the backup is reversed",
+           DETAIL("reversed %u, forward during the backup %u", S->anim_rev, S->anim_fwd_in_bk));
+    CHECKF(S->anim_frames - S->anim_rev >= 20 && S->anim_rev_before_bk <= 1, "modem reset and download before it: forward",
+           DETAIL("forward %u, reversed too early %u", S->anim_frames - S->anim_rev, S->anim_rev_before_bk));
+    CHECKF(!sim_anim_reverse(), "direction back to normal when the backup is done", "");
+    bk_request_update(0, 57, 1);
+    bk_until_reboot(300000);
+    CHECKF(S->iap_entries == 1 && S->anim_rev == 0, "nothing stored, no backup: never reversed", DETAIL("reversed %u", S->anim_rev));
+    bk_request_update(10, 58, 1);
+    S->m_cftranrx_fail = 1; S->m_cftranrx_fail_n = -1;
+    sim_run_ms(120000);
+    CHECKF(S->seg_erb_shows >= 5 && !sim_anim_reverse(), "failed backup: Er-b, and the next update starts forward", DETAIL("Er-b %u", S->seg_erb_shows));
+}

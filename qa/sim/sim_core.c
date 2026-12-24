@@ -251,7 +251,7 @@ void sim_factory_new_device(uint32_t serial) {
     *(u32 *)0x2C00u = serial;
     memset((void *)0x20000000u, 0, 0x1000);
     S->iap_entries = 0; S->iap_entry_sessions = 0; S->bricked = 0; S->iap_file_complete = 0; S->iap_no_erase = 0;
-    S->seg_text[0] = 0; S->seg_erb_ms = 0; S->seg_erb_shows = 0;
+    S->seg_text[0] = 0; S->seg_erb_ms = 0; S->seg_erb_shows = 0; S->anim_frames = S->anim_last_ms = S->anim_bk_gap_max_ms = 0; S->anim_rev = S->anim_fwd_in_bk = S->anim_rev_before_bk = 0;
     S->now_ms = 0; S->mon_last_main_ms = 0; S->fw_alive = 0; S->resets = 0; S->hardfaults = 0; S->power_cuts = 0; S->fault_reason[0] = 0;
     S->nor_violations = 0; S->nor_violations_store = 0; S->opt_page_erases = 0; S->opt_page_writes = 0; S->erase_ops = 0; S->program_ops = 0;
     memset(S->page_erases, 0, sizeof(S->page_erases)); memset(S->page_programs, 0, sizeof(S->page_programs)); S->flash_ops_until_powercut = -1;
@@ -365,7 +365,8 @@ void i2c1_status(void) { i2c1_master_off = (S->mains_on && S->plates == 2) ? FAL
 volatile u8 Key_L_Pan_3s_Value, Key_R_Pan_10s_Value, Key_R_Pan_10s_Finish, Start_Caculate_Time_Flag;
 volatile u16 Start_Caculate_Time;
 u8 touchkey = 19, scanKey = 19;
-int currentFrame; uint32_t lastUpdateTime;
+int currentFrame; uint32_t lastUpdateTime; bool loadingAnimReverse;
+int sim_anim_reverse(void) { return loadingAnimReverse ? 1 : 0; }
 volatile float gBatVoltage;
 extern vu32 gBATVoltageLevel;
 extern volatile bool gBATV_SingleEOC;
@@ -378,6 +379,16 @@ void writeSevenSegAscii(char *t) {
         if (!strcmp(t, "Er-b")) { S->seg_erb_shows++; if (!S->seg_erb_ms) S->seg_erb_ms = S->now_ms; }
         snprintf(S->seg_text, sizeof S->seg_text, "%s", t);
     }
+}
+void runLoadingAnimationNonBlocking(void) {
+    if (S->now_ms - S->anim_last_ms < 150u) return;
+    if (S->m_cftranrx_cmds > 0) {               /* backup started: how long did the display stand still? */
+        uint32_t from = (S->anim_last_ms > S->m_cftranrx_ms) ? S->anim_last_ms : S->m_cftranrx_ms;
+        if (S->now_ms - from > S->anim_bk_gap_max_ms) S->anim_bk_gap_max_ms = S->now_ms - from;
+    }
+    S->anim_frames++; S->anim_last_ms = S->now_ms;
+    if (loadingAnimReverse) { S->anim_rev++; if (S->m_cftranrx_cmds == 0) S->anim_rev_before_bk++; }
+    else if (S->m_cftranrx_cmds > 0) S->anim_fwd_in_bk++;
 }
 void buzz(uint32_t mS) { (void)mS; S->buzz_count++; S->last_buzz_ms = S->now_ms; }
 void DeepSleepMode_Configuration(void) { S->sleep_calls++; gBATVoltageLevel = S->bat_adc; gBATV_SingleEOC = TRUE; }

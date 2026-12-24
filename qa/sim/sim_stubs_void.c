@@ -10,5 +10,5 @@ V(TKL_Configuration) V(TKL_LowPowerExit) V(TKL_TimerHandler) V(TM_ClearFlag) V(T
 V(TouchFunction_FactoryLPanLedPoll) V(TouchFunction_FactoryRPanLedPoll) V(TouchFunction_ResetFactoryLPanHold) V(TouchFunction_ResetFactoryRPanHold)
 V(Touch_Key_Main_Function) V(USART_ClearFlag) V(USART_Init) V(USART_TXRXTLConfig) V(USART_TxRxCmd) V(WDT_Restart) V(Key_Scan)
 V(clearSevenSegDisplay) V(displayFirmwareVersion) V(displayLast4DigitsOfSerial) V(handleHdisplay) V(handlePaygoLED) V(handleSyncLED)
-V(runBlockingAnimation) V(runLoadingAnimationNonBlocking) V(updateLEDs) V(writeATECToSevenSeg) V(writeBatLevel) V(writeBoostLevel)
+V(runBlockingAnimation) V(updateLEDs) V(writeATECToSevenSeg) V(writeBatLevel) V(writeBoostLevel)
 V(writeLineToSevenSeg) V(writeSevenSegInt) V(writeTimeToSevenSeg) V(i2cSlaveSend2) V(i2c_1_SlaveSend2) V(Buzzer_LongBeep)

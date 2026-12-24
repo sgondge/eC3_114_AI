@@ -281,3 +281,29 @@ static void t11_current_whole_amps(void) {
     CHECKF(ag > 3.9f && ag < 4.1f, "Ag about 4 A", DETAIL("Ag %.2f A  (main.c tests only I2C_Rx_Data[5], the fraction byte)", ag));
 }
 #endif
+
+/* 1.1.4: g_cook_blocks_stored (EEPROM.c), a global to watch the stored-block count in the Keil debugger. It must
+ * equal Emulated_EEPROM_Read_Cooking_Session_Num() after every change to the store, without anyone calling that. */
+extern volatile uint16_t g_cook_blocks_stored;
+void fw_add_agg(int unused); void fw_wr_cycle(int n); void fw_wr_delete_newest(int n); void fw_wr_delete_oldest(int n);
+static int t11_watch_ok(void) { int w = (int)g_cook_blocks_stored; return w == fw_session_count(); }
+static void t11_blocks_watch(void) {
+    int ok = 1, w;
+    char where[80] = "";
+#define T11W(step) do { w = (int)g_cook_blocks_stored; if (ok && !t11_watch_ok()) { ok = 0; snprintf(where, sizeof where, "%s: watch %d, stored %d", step, w, fw_session_count()); } } while (0)
+    begin("T11-18", "g_cook_blocks_stored equals the stored-block count after every change (debugger watch variable)");
+    offline_device(1);
+    T11W("new device");
+    key(EV_ONOFF); for (int i = 1; i <= 3; i++) { key(EV_K0 + i); sim_run_ms(10000); } key(EV_K0);
+    T11W("3 cooked sessions");
+    add_sessions(40);                                    T11W("40 more added");
+    sim_post(fw_add_agg, 0);                             T11W("aggregate written");
+    sim_post(fw_wr_delete_oldest, 5);                    T11W("5 oldest deleted (upload)");
+    sim_post(fw_wr_delete_newest, 1);                    T11W("newest (aggregate) deleted");
+    sim_power_cycle(); sim_run_ms(3000);                 T11W("after a power cycle (boot scan)");
+    sim_post(fw_wr_cycle, 30);                           T11W("30 written and uploaded one by one");
+    sim_post(fw_erase_all, 0);                           T11W("erase all");
+    add_sessions(2);                                     T11W("2 after the erase");
+    CHECKF(ok && fw_session_count() == 2, "watch variable right at every step", DETAIL("%s", ok ? "all steps" : where));
+#undef T11W
+}

@@ -72,6 +72,8 @@ typedef struct {
     int m_rx_file; uint32_t m_rx_left; int m_rx_skip_lf;   /* AT+CFTRANRX body in progress */
     int m_cftranrx_fail; int m_cftranrx_fail_n;   /* 1 ERROR, 2 one stored char corrupted, 3 half stored; _n uses (-1 = always) */
     int m_cftrantx_fail_n;                         /* AT+CFTRANTX answers ERROR this many times (-1 = always) */
+    int m_cftrantx_drop_n;                         /* one data byte of a "+CFTRANTX: DATA" answer lost on the way to the MCU
+                                                    * (UART0 RX overrun, bench log 2026-12-23) this many times (-1 = always) */
     int m_fsrename_unsupported;                    /* AT+FSRENAME answers ERROR */
     uint32_t m_cftranrx_cmds, m_cftrantx_cmds;
     int m_readfile_fail_n;                         /* AT+HTTPREADFILE: "+HTTPREADFILE: 702", nothing saved (-1 = always) */
@@ -80,6 +82,10 @@ typedef struct {
     uint32_t m_readfile_cmds;
     int iap_no_erase;                              /* bootloader gives up before erasing and starts the old application */
     char seg_text[8]; uint32_t seg_erb_ms; uint32_t seg_erb_shows;
+    /* OTA loading animation: frame steps (150 ms throttle as in LEDC.c) and the longest pause between two
+     * steps once a backup write has started (AT+CFTRANRX seen), up to the reboot */
+    uint32_t anim_frames, anim_last_ms, anim_bk_gap_max_ms;
+    uint32_t anim_rev, anim_fwd_in_bk, anim_rev_before_bk;   /* reversed frames; forward frames after the backup write started; reversed before it */
     uint32_t iap_entry_ms, m_cftranrx_ms;
     uint32_t nor_violations_store;   /* nor_violations at 0x19000 and above (session store) */
     /* OTA backup tests: session snapshot (test statics are reset with the firmware's .bss) */
@@ -168,3 +174,4 @@ int  fw_touch_key_enabled(int n);             /* KEYn_EN from project/AP/ht32_to
 #endif
 
 void *sim_harness_malloc(size_t n);
+int sim_anim_reverse(void);   /* the firmware's loadingAnimReverse */
