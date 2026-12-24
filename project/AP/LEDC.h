@@ -72,5 +72,6 @@ void handleHdisplay(void);
 void displayFirmwareVersion(const char *fwVersion);
 extern int currentFrame;
 extern uint32_t lastUpdateTime;
+extern bool loadingAnimReverse;   /* 1.1.4: loading animation backwards (ota_backup.c, backup running) */
 //-----------------------------------------------------------------------------
 #endif

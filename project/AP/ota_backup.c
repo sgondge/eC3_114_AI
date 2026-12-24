@@ -24,6 +24,7 @@
 #include "buzzer.h"
 #include "RTC.h"
 #include "ota_backup.h"
+#include "ota_commands.h"   /* updateAnimationActive */
 #include "dbg_log.h"
 
 #define BK_BIN        "eC3_bk.bin"
@@ -31,6 +32,7 @@
 #define OTA_HEX       "eCook3_OTA_TEST1.hex"   /* the "fw" download (Payload.c fwDownload) */
 #define BK_CHUNK      200u      /* characters per AT+CFTRANTX read: 5 records */
 #define BK_TX_GAP_MS  20u       /* pause after every 6 records (240 characters) while writing [B: tune on the bench] */
+#define BK_FETCH_TRIES 4u      /* reads of one chunk before the check gives up: a lost UART0 byte costs one re-read */
 #define BK_NOANS      0xFFFFFFFFu
 #define BK_EIO        (-1)      /* modem did not deliver the data */
 #define BK_EFMT       (-2)      /* header wrong (magic, version, CRC, serial, count) */
@@ -124,6 +126,17 @@ static void bk_pack(const CookSession *s, uint8_t *b) {   /* little-endian targe
 }
 
 /* ------------------------------------------------------------------ modem I/O */
+/* Every wait in the backup and the restore goes through here. 1.1.4: the backup runs inside fileSwitch()
+ * and holds the main loop for tens of seconds, so the OTA loading animation is stepped here as well
+ * (same condition as the main loop: update running, stove off). runLoadingAnimationNonBlocking() keeps
+ * its own 150 ms frame timer. otaBackupFailUi() does not use this: Er-b is drawn on its own. */
+static void bk_yield(void) {
+    GPTM0_ProcessEvents();
+    if (updateAnimationActive && currentState == STATE_ONOFF) {
+        runLoadingAnimationNonBlocking();
+    }
+}
+
 static void bk_tx(const char *p, uint16_t n) {
     uint32_t t0 = bftm0_ct;
     while (n > 0u) {
@@ -133,7 +146,7 @@ static void bk_tx(const char *p, uint16_t n) {
         } else if ((bftm0_ct - t0) > 2000u) {
             return;                                     /* UART stuck: the final OK wait fails */
         } else {
-            GPTM0_ProcessEvents();
+            bk_yield();
         }
     }
 }
@@ -161,7 +174,7 @@ static void bk_pause(uint16_t ms) {
     do {
         while (UART0_getchar() >= 0) {
         }
-        GPTM0_ProcessEvents();
+        bk_yield();
     } while ((bftm0_ct - t0) < ms);
 }
 
@@ -172,7 +185,7 @@ static bool bk_wait(char want, uint16_t ms) {
     while ((bftm0_ct - t0) < ms) {
         int c = UART0_getchar();
         if (c < 0) {
-            GPTM0_ProcessEvents();
+            bk_yield();
             continue;
         }
         if (want == '>' && c == '>') {
@@ -222,7 +235,17 @@ static bool bk_open(const char *name, uint32_t len) {
     return bk_wait('>', 3000u);
 }
 
-/* Read want characters at off into buf. Returns want, or 0 on failure. */
+static uint8_t hexv(char c) {
+    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+    return 0xFFu;
+}
+
+/* Read want characters at off into buf. Returns want, or 0 on failure.
+ * 1.1.4 (bench log 2026-12-23): UART0 has a one-byte receive register and its overrun is cleared silently,
+ * so a byte the modem sent can be missing here. The data is hex only: a non-hex character before want
+ * means the chunk came in short ("\r\n+CFTRANTX: 0" already arriving), so it fails at once and the caller
+ * reads the same chunk again. The final OK is then awaited so the next command starts on a quiet line. */
 static uint16_t bk_fetch(uint32_t off, char *buf, uint16_t want) {
     char cmd[48];
     uint32_t t0;
@@ -235,7 +258,7 @@ static uint16_t bk_fetch(uint32_t off, char *buf, uint16_t want) {
     while ((bftm0_ct - t0) < 3000u) {
         int c = UART0_getchar();
         if (c < 0) {
-            GPTM0_ProcessEvents();
+            bk_yield();
         } else if (st == 0u) {                          /* "+CFTRANTX: DATA,<len>" */
             m = (c == "DATA,"[m]) ? (uint8_t)(m + 1u) : (uint8_t)(c == 'D');
             st = (m == 5u) ? 1u : 0u;
@@ -248,31 +271,35 @@ static uint16_t bk_fetch(uint32_t off, char *buf, uint16_t want) {
                 }
                 st = 2;
             }
+        } else if (hexv((char)c) > 15u) {
+            break;                                      /* short chunk: a data byte was lost */
         } else {
             buf[got++] = (char)c;
             if (got == want) {
+                (void)bk_wait('K', 500u);               /* "+CFTRANTX: 0" and OK */
                 return got;
             }
         }
     }
+    bk_pause(20);                                       /* let the rest of the answer go by */
     return 0;
 }
 
-static uint8_t hexv(char c) {
-    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
-    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
-    return 0xFFu;
-}
-
 static int bk_get(bk_rd_t *r) {
-    uint8_t h, l;
+    uint8_t h, l, tries;
     if (r->pos >= r->len) {
         uint32_t want = r->size - r->off;
         if (want > BK_CHUNK) {
             want = BK_CHUNK;
         }
-        if (want == 0u || bk_fetch(r->off, r->buf, (uint16_t)want) != want) {
+        if (want == 0u) {
             return BK_EIO;
+        }
+        for (tries = 0; bk_fetch(r->off, r->buf, (uint16_t)want) != want; ) {
+            if (++tries >= BK_FETCH_TRIES) {
+                return BK_EIO;                          /* the link is broken, not noisy */
+            }
+            DLOGW(DC_OTA, "bk read %lu short, again (%u)", (unsigned long)r->off, (unsigned int)tries);
         }
         r->off += want;
         r->len = (uint16_t)want;
@@ -440,6 +467,7 @@ bool otaBackupBeforeUpdate(void) {
     int32_t n = Emulated_EEPROM_Read_Cooking_Session_Num();
     uint32_t len = 36u + 40u * (uint32_t)n;
     uint8_t a;
+    bool ok = false;
 
     g_done_pending = false;
     bk_del(BK_BIN);
@@ -447,14 +475,18 @@ bool otaBackupBeforeUpdate(void) {
     if (n <= 0) {
         return true;
     }
-    for (a = 0; a < 2u; a++) {
+    /* 1.1.4: the animation runs backwards while the blocks are written and checked, forwards in the rest
+     * of the update (download before this, bootloader after it). */
+    loadingAnimReverse = true;
+    for (a = 0; a < 2u && !ok; a++) {
         uint32_t nonce = (uint32_t)epoch_time ^ ((uint32_t)bftm0_ct << 12) ^ (uint32_t)bftm0_ct;
-        if (bk_write((uint16_t)n, nonce) && bk_size(BK_BIN) == len && bk_pass(false, false) == n) {
-            return true;
+        ok = (bool)(bk_write((uint16_t)n, nonce) && bk_size(BK_BIN) == len && bk_pass(false, false) == n);
+        if (!ok) {
+            bk_del(BK_BIN);
         }
-        bk_del(BK_BIN);
     }
-    return false;
+    loadingAnimReverse = false;
+    return ok;
 }
 
 void otaBackupFailUi(void) {

@@ -468,6 +468,7 @@ void runBlockingAnimation(void) {
 
 int currentFrame = 0;
 uint32_t lastUpdateTime = 0;
+bool loadingAnimReverse = false;   /* 1.1.4: true while the cooking blocks are backed up before an update */
 
 void runLoadingAnimationNonBlocking(void) {
 		//functionStatus = 159;
@@ -482,7 +483,7 @@ void runLoadingAnimationNonBlocking(void) {
         }
 
         // Move to the next frame
-        currentFrame = (currentFrame + 1) % totalFrames;
+        currentFrame = (currentFrame + (loadingAnimReverse ? (totalFrames - 1) : 1)) % totalFrames;
 
         // Update the last frame update time
         lastUpdateTime = currentTime;
