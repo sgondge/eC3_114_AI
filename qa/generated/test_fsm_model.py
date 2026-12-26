@@ -101,7 +101,6 @@ def test_ui_STATE_ERROR_is_reachable():
     assert 'STATE_ERROR' in m.reachable(), "no transition enters STATE_ERROR"
 
 
-@pytest.mark.xfail(strict=True, reason='FSM005: State STATE_ERROR has no exit of its own to STATE_ONOFF')
 @pytest.mark.covers("fsm:ui")
 @pytest.mark.kind("model")
 def test_ui_STATE_ERROR_can_reach_safe_state():
@@ -110,7 +109,6 @@ def test_ui_STATE_ERROR_can_reach_safe_state():
     assert 'STATE_ERROR' in m.can_reach('STATE_ONOFF', strict=True), "STATE_ERROR cannot reach STATE_ONOFF through an exit it owns"
 
 
-@pytest.mark.xfail(strict=True, reason='FSM003: State STATE_ERROR has no event handler and no state-owned exit')
 @pytest.mark.covers("fsm:ui")
 @pytest.mark.kind("model")
 def test_ui_STATE_ERROR_has_event_handler():
@@ -189,31 +187,6 @@ def test_ui_STATE_SYNC_has_event_handler():
     """[ui] STATE_SYNC has a handler in the event dispatcher"""
     m = testkit.fsm('ui')
     assert 'STATE_SYNC' in m.handlers, "dispatcher has no case for STATE_SYNC"
-
-
-@pytest.mark.xfail(strict=True, reason='FSM001: State STATE_PAYGO is never entered')
-@pytest.mark.covers("fsm:ui")
-@pytest.mark.kind("model")
-def test_ui_STATE_PAYGO_is_reachable():
-    """[ui] STATE_PAYGO is entered by some transition"""
-    m = testkit.fsm('ui')
-    assert 'STATE_PAYGO' in m.reachable(), "no transition enters STATE_PAYGO"
-
-
-@pytest.mark.covers("fsm:ui")
-@pytest.mark.kind("model")
-def test_ui_STATE_PAYGO_can_reach_safe_state():
-    """[ui] STATE_PAYGO owns an exit path to STATE_ONOFF (no soft lock)"""
-    m = testkit.fsm('ui')
-    assert 'STATE_PAYGO' in m.can_reach('STATE_ONOFF', strict=True), "STATE_PAYGO cannot reach STATE_ONOFF through an exit it owns"
-
-
-@pytest.mark.covers("fsm:ui")
-@pytest.mark.kind("model")
-def test_ui_STATE_PAYGO_has_event_handler():
-    """[ui] STATE_PAYGO has a handler in the event dispatcher"""
-    m = testkit.fsm('ui')
-    assert 'STATE_PAYGO' in m.handlers, "dispatcher has no case for STATE_PAYGO"
 
 
 @pytest.mark.covers("fsm:ui")
@@ -355,7 +328,6 @@ def test_conn_DISCONNECTING_is_reachable():
     assert 'DISCONNECTING' in m.reachable(), "no transition enters DISCONNECTING"
 
 
-@pytest.mark.xfail(strict=True, reason='FSM005: State DISCONNECTING has no exit of its own to DISCONNECTED')
 @pytest.mark.covers("fsm:conn")
 @pytest.mark.kind("model")
 def test_conn_DISCONNECTING_can_reach_safe_state():

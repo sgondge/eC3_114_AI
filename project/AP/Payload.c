@@ -116,7 +116,7 @@ static unsigned long cook_upload_backoff_s = COOK_UPLOAD_BACKOFF_S;
 /* 1.1.4: the modem's MQTT session can end without the firmware noticing (+CMQTTCONNLOST lost in a
  * drained reply, or never reported). The modem then answers AT+CMQTTTOPIC with ERROR. */
 static void mqttSessionLost(void) {
-    DLOGW(DC_MQTT, "session lost, conn %s", connStateName((int)currentConnState));
+    DLOGW(DC_MQTT, "sessio %s", connStateName((int)currentConnState));
     mqtt_service_started = false;
     isSubscribedTopic = false;
     if (currentConnState == CONNECTED) {
@@ -185,7 +185,7 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
         }
         UART0_ClearRxBuffer();
         if (!sendToGSMAndPrintResponse(HT_USART1, "AT+CMQTTTOPIC=0,25", ">")) {
-            DLOGW(DC_MQTT, "AT+CMQTTTOPIC no prompt, try %d", retry_count + 1);
+            DLOGW(DC_MQTT, "TOPIC %d", retry_count + 1);
             /* ERROR here means no MQTT session on the modem: do not repeat into it. */
             if (!mqttSessionCheck()) {
                 break;
@@ -194,19 +194,19 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
             continue;
         }
         if (!sendToGSMAndPrintResponse(HT_USART1, "usage-raw-data-topic-prod", "OK")) {
-            DLOGW(DC_MQTT, "topic not accepted, try %d", retry_count + 1);
+            DLOGW(DC_MQTT, "topic %d", retry_count + 1);
             retry_count++;
             continue;
         }
         char command[30];
         snprintf(command, sizeof(command), "AT+CMQTTPAYLOAD=0,%d", payload_len);
         if (!sendToGSMAndPrintResponse(HT_USART1, command, ">")) {
-            DLOGW(DC_MQTT, "AT+CMQTTPAYLOAD no prompt, try %d", retry_count + 1);
+            DLOGW(DC_MQTT, "PAYLOA %d", retry_count + 1);
             retry_count++;
             continue;
         }
         if (!sendToGSMAndPrintResponse(HT_USART1, payload, "OK")) {
-            DLOGW(DC_MQTT, "payload not accepted, try %d", retry_count + 1);
+            DLOGW(DC_MQTT, "payloa %d", retry_count + 1);
             retry_count++;
             continue;
         }
@@ -236,7 +236,7 @@ static bool publishMQTTWithRetry(const char* payload, int payload_len) {
         success = true;
     }
     if (!success) {
-        DLOGE(DC_MQTT, "pub %s not written (%d tries, conn %s)", pubKindName(payload), retry_count,
+        DLOGE(DC_MQTT, "pub %s %d %s", pubKindName(payload), retry_count,
               connStateName((int)currentConnState));
     }
     
@@ -255,6 +255,7 @@ static bool publishCookMQTT(const char* payload, int payload_len) {
 
 char fw_url_buf[256] = "";
 const char* fw_url = fw_url_buf;
+char g_cook_json_buf[1024];
 
 #define STL_BUF_SIZE 32
 static char global_payload_stl_buf[STL_BUF_SIZE];
@@ -291,7 +292,7 @@ static bool cookUploadStateOk(void) {
  * going; its result is handled as usual and its handler tears the link down afterwards. */
 void cookUploadStoveOff(void) {
     if (!payloadTriggered && payload_bftm0 > 0) {
-        DLOG(DC_COOK, "stove off: queued upload cancelled, %d stay stored",
+        DLOG(DC_COOK, "stove %d",
              (int)Emulated_EEPROM_Read_Cooking_Session_Num());
         payloadCancelPending();
     }
@@ -422,7 +423,7 @@ static void onceMarkDone(void)
 	once_done = true;
 	once_done_mono = mono_time;
 	once_done_day = epochValidNow() ? (uint32_t)(epoch_time / 86400UL) : 0U;
-	DLOG(DC_MQTT, "once: done for today (%s)", epochValidNow() ? "UTC day" : "24 h, no epoch");
+	DLOG(DC_MQTT, "once %s", epochValidNow() ? "UTC day" : "24 h, no epoch");
 }
 
 bool mqttConnectAllowed(void)
@@ -431,7 +432,7 @@ bool mqttConnectAllowed(void)
 		static unsigned long once_logged_mono = 0;
 		if (once_logged_mono != once_done_mono) {
 			once_logged_mono = once_done_mono;
-			DLOG(DC_MQTT, "once: already connected today, connect blocked");
+			DLOG(DC_MQTT, "once");
 		}
 	}
 	/* Never start MQTT while stove is off or in factory — meta must piggyback. */
@@ -615,10 +616,10 @@ void cookStoreFullFold(char pan, long onT, long offT, uint16_t pwr_level, float 
 	}
 	if (Emulated_EEPROM_Write_Aggregate((long)(s1 + s2), (long)count,
 		(uint16_t)((w1 + w2) / (double)count), (float)(e1 + e2), (float)(p1 + p2)) != SUCCESS) {
-		DLOGE(DC_COOK, "full: fold of %c failed (flash write)", pan);
+		DLOGE(DC_COOK, "full %c", pan);
 		return;
 	}
-	DLOG(DC_COOK, "full: %c %ld-%ld folded into agg count=%u secs=%u", pan, onT, offT,
+        DLOG(DC_COOK, "full %c %ld %ld %u %u", pan, onT, offT,
 	     (unsigned int)count, (unsigned int)(s1 + s2));
 }
 
@@ -631,7 +632,7 @@ static bool cookAggKeepRemainder(void) {
 		return false;
 	}
 	count = (uint32_t)cur.offT - (uint32_t)g_sent_agg.offT;
-	DLOG(DC_COOK, "agg acked, %u folded during the wait kept", (unsigned int)count);
+	DLOG(DC_COOK, "agg %u", (unsigned int)count);
 	sum_w = ((double)cur.pwr * (double)(uint32_t)cur.offT) - ((double)g_sent_agg.pwr * (double)(uint32_t)g_sent_agg.offT);
 	if (sum_w < 0.0) {
 		sum_w = 0.0;
@@ -748,7 +749,7 @@ static bool network_radio_reset_allowed(void) {
 }
 
 static void network_radio_reset(void) {
-	DLOGW(DC_NET, "radio reset (CFUN 0/1), step %d", (int)network_init_step);
+	DLOGW(DC_NET, "radio %d", (int)network_init_step);
 	if (network_radio_reset_count < 255U) {
 		network_radio_reset_count++;
 	}
@@ -760,7 +761,7 @@ static void network_radio_reset(void) {
 }
 
 static void network_attach_backoff(void) {
-	DLOGW(DC_NET, "attach backoff %d s", (int)NETWORK_INIT_ATTACH_BACKOFF_S);
+	DLOGW(DC_NET, "attach %d", (int)NETWORK_INIT_ATTACH_BACKOFF_S);
 	network_init_retry = 0;
 	network_init_step_delay_s = NETWORK_INIT_ATTACH_BACKOFF_S;
 }
@@ -864,7 +865,7 @@ static bool network_run_init_step(void) {
 			/* Wait until SIM ICCID is readable, then pick APN by issuer prefix. */
 			char *iccid = geticcid();
 			if (iccid == NULL || iccid[0] == '\0') {
-				DLOGW(DC_NET, "ICCID not readable");
+				DLOGW(DC_NET, "ICCID");
 				step_ok = false;
 				break;
 			}
@@ -873,7 +874,7 @@ static bool network_run_init_step(void) {
 			} else {
 				strlcpy0(gsm_selected_apn, GSM_APN_AERIS, sizeof(gsm_selected_apn));
 			}
-			DLOG(DC_NET, "ICCID %s, APN %s", iccid, gsm_selected_apn);
+			DLOG(DC_NET, "ICCID %s %s", iccid, gsm_selected_apn);
 			step_ok = true;
 			break;
 		}
@@ -970,12 +971,12 @@ static bool network_run_init_step(void) {
 			}
 			if (ok && g_clbs_epoch_valid && g_clbs_epoch > 0) {
 				epoch_time = g_clbs_epoch;
-				DLOG(DC_NET, "epoch synced %lu (CLBS)", (unsigned long)g_clbs_epoch);
+				DLOG(DC_NET, "epoch %lu", (unsigned long)g_clbs_epoch);
 			} else {
-				DLOGW(DC_NET, "CLBS epoch not received");
+				DLOGW(DC_NET, "CLBS");
 			}
 			if (r.success && r.coordinates != NULL) {
-				DLOG(DC_NET, "location %s", r.coordinates);
+				DLOG(DC_NET, "locati %s", r.coordinates);
 			}
 			step_ok = ok;
 			break;
@@ -1012,7 +1013,7 @@ static void network_ready_next(void) {
 static void mqttConnectFailed(void) {
 	connRetryCount++;
 	mqtt_service_started = false;
-	DLOGW(DC_MQTT, "connect failed %u, retry in %u s", (unsigned int)connRetryCount, (unsigned int)connBackoffS());
+	DLOGW(DC_MQTT, "connec %u %u", (unsigned int)connRetryCount, (unsigned int)connBackoffS());
 	/* Both callers run in CONNECTING (checkMQTTConnection). The state test is explicit so the fwqa FSM model sees
 	 * CONNECTING -> NETWORK_INIT (golden table), not NETWORK_INIT from any state. */
 	if (currentConnState == CONNECTING && (connRetryCount & 3U) == 0U) {
@@ -1074,9 +1075,9 @@ void networkInitCheck(void) {
 
 	if (network_run_init_step()) {
 		network_init_retry = 0;
-		DLOG(DC_NET, "step %d ok", (int)network_init_step);
+		DLOG(DC_NET, "step %d", (int)network_init_step);
 		if (network_init_step >= NET_STEP_CLBS) {
-			DLOG(DC_NET, "network ready");
+			DLOG(DC_NET, "networ");
 			network_ready_next();
 			return;
 		}
@@ -1093,7 +1094,7 @@ void networkInitCheck(void) {
 	}
 
 	network_init_retry++;
-	DLOGW(DC_NET, "step %d failed, try %d", (int)network_init_step, (int)network_init_retry);
+	DLOGW(DC_NET, "step %d %d", (int)network_init_step, (int)network_init_retry);
 	{
 		/* One pass of CGATT?/CREG per sequence, then CFUN. Other steps keep 5 tries. */
 		uint8_t retry_max = network_step_is_attach_failure(network_init_step)
@@ -1247,10 +1248,10 @@ bool send24Hrs(void) {
 		meta_snap_ntimer = ntimer;
 		meta_snap_nlock = nlock;
 		meta_snap_stvcnt = globalPayload.stat.stvcnt;
-		DLOG(DC_MQTT, "meta new ts=%lu STL=%uX%uX%u stvcnt=%u", ts, (unsigned int)meta_snap_nconn,
+		DLOG(DC_MQTT, "meta %lu %u %u %u %u", ts, (unsigned int)meta_snap_nconn,
 		     (unsigned int)meta_snap_ntimer, (unsigned int)meta_snap_nlock, (unsigned int)meta_snap_stvcnt);
 	} else {
-		DLOG(DC_MQTT, "meta resend ts=%lu (same mid)", meta_frozen_ts);
+		DLOG(DC_MQTT, "meta %lu", meta_frozen_ts);
 	}
 	ts = meta_frozen_ts;
 
@@ -1312,7 +1313,7 @@ bool send24Hrs(void) {
 /** OTA "mr": mark meta due; sendPayload sends on next existing MQTT session (no new connect). */
 void metaForceRequest(void)
 {
-	DLOG(DC_CMD, "mr: meta due now");
+	DLOG(DC_CMD, "mr");
 	meta_force_request = true;
 }
 
@@ -1705,13 +1706,13 @@ void sendCookingSessionsChunk(int offset) {
         }
     }
     int start = totalSessions - chunkSize;
-    char buf[1024];
+    char *buf = g_cook_json_buf;
     int written;
 
     if (newest.pan == COOK_AGG_PAN) {
         chunkSize = 1;
         start = totalSessions - 1;
-        written = snprintf(buf, sizeof(buf),
+        written = snprintf(buf, 1024,
             "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"mid\":\"%llu\","
             "\"CookAgg\":{\"count\":%lu,\"avgPwrW\":%.2f,\"totalSecs\":%lu,\"pwrC\":%.2f,\"PgWh\":%.2f}}",
             Emulated_EEPROM_Read_Serial_ID(),
@@ -1723,7 +1724,7 @@ void sendCookingSessionsChunk(int offset) {
             (unsigned long)newest.onT,
             (double)newest.Ag,
             (double)newest.Vg);
-        if (written <= 0 || written >= (int)sizeof(buf)) return;
+        if (written <= 0 || written >= 1024) return;
         g_sent_agg = newest;
         g_sent_is_agg = Emulated_EEPROM_Read_Aggregate(&g_sent_agg) ? true : false;   /* D-16: see above */
     } else {
@@ -1738,13 +1739,13 @@ void sendCookingSessionsChunk(int offset) {
                 cookSessionMid(&s, POWER_LEVEL[eCooker.numberOfPlates - 1][idx]), 8);
         }
 
-        written = snprintf(buf, sizeof(buf),
+        written = snprintf(buf, 1024,
             "{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"mid\":\"%llu\",\"Cook\":[",
             Emulated_EEPROM_Read_Serial_ID(),
             globalPayload.devID.FW ? globalPayload.devID.FW : "",
             (unsigned long)getEpochTimeRTC(),
             (unsigned long long)chunk_mid);
-        if (written <= 0 || written >= (int)sizeof(buf)) return;
+        if (written <= 0 || written >= 1024) return;
 
         for (int i = chunkSize - 1; i >= 0; i--) {
             CookSession s = Emulated_EEPROM_Read_Cook_Session(start + i);
@@ -1761,7 +1762,7 @@ void sendCookingSessionsChunk(int offset) {
                 pwr_wh = max_pwr_wh;
             }
 
-            int remain = (int)sizeof(buf) - written;
+            int remain = 1024 - written;
             if (remain <= 0) return;
 
             int n = snprintf(buf + written, remain,
@@ -1777,7 +1778,7 @@ void sendCookingSessionsChunk(int offset) {
             written += n;
         }
 
-        if (written + 2 >= (int)sizeof(buf)) return;
+        if (written + 2 >= 1024) return;
         buf[written++] = ']';
         buf[written++] = '}';
         buf[written] = '\0';
@@ -1785,7 +1786,7 @@ void sendCookingSessionsChunk(int offset) {
 
     g_cook_chunk_start = (uint16_t)start;
     g_cook_chunk_size = (uint16_t)chunkSize;
-    DLOG(DC_COOK, "upload %s #%d..#%d (%d) of %d", g_sent_is_agg ? "agg" : "chunk", start,
+    DLOG(DC_COOK, "upload %s %d %d %d %d", g_sent_is_agg ? "agg" : "chunk", start,
          start + chunkSize - 1, chunkSize, totalSessions);
     MQTT_CheckPublishCook();
     if (!publishCookMQTT(buf, written)) {
@@ -1819,10 +1820,10 @@ bool sendMultipleErrorPayload(void) {
     /* 1.1.4 mid: a resend after a failed or unconfirmed publish carries the same entries. */
     if (err_batch_n != 0U && err_batch_n <= local_nerr) {
         local_nerr = err_batch_n;
-        DLOG(DC_MQTT, "errors resend n=%u (same mid)", (unsigned int)local_nerr);
+        DLOG(DC_MQTT, "errors %u", (unsigned int)local_nerr);
     } else {
         err_batch_n = (uint8_t)local_nerr;
-        DLOG(DC_MQTT, "errors new n=%u", (unsigned int)local_nerr);
+        DLOG(DC_MQTT, "errors %u", (unsigned int)local_nerr);
     }
     memcpy(local, globalPayload.errC, local_nerr * sizeof(errC));
     __enable_irq();
@@ -2062,7 +2063,7 @@ void enterConnState(ConnState state) {
 						mqtt_service_started = false;
 						isSubscribedTopic = false;
 						currentConnState = (currentState == STATE_FACTORY) ? DISCONNECTED : NETWORK_READY;
-						DLOGW(DC_MQTT, "connected but not allowed now, conn %s", connStateName((int)currentConnState));
+						DLOGW(DC_MQTT, "connec %s", connStateName((int)currentConnState));
 						break;
 					}
 					handleSyncLED(LED_STEADY, 'g');
@@ -2124,9 +2125,9 @@ void handleConnect(ConnEvent event) {
             break;
 
         case DISCONNECTING:
-            if (event == DISCONNECT) {
-            } else if (event == CONNECT) {
-            }
+            /* gracefulDisconnect() normally leaves this state itself; finish here if it did not */
+            isSubscribedTopic = false;
+            enterConnState(DISCONNECTED);
             break;
     }
 }
@@ -2144,7 +2145,7 @@ void connect(void){
 
     isSubscribedTopic = false;
     nconn++;
-    DLOG(DC_MQTT, "connect #%u ka=%d ps=%d %s", (unsigned int)nconn, g_params.keep_alive_s,
+    DLOG(DC_MQTT, "connec %u %d %d %s", (unsigned int)nconn, g_params.keep_alive_s,
          g_params.persistent_flag, mqtt_service_started ? "(service up)" : "(full setup)");
     char accqCmd[64];
     sprintf(accqCmd, "AT+CMQTTACCQ=0,\"%u\",1", (unsigned int)Emulated_EEPROM_Read_Serial_ID());
@@ -2256,7 +2257,7 @@ void freeErr(){
 
 void addErrC(long ts, uint8_t err){
 	    if (nerr >= MAX_ERRC) {
-	        DLOGW(DC_PWR, "error %d not queued, queue full (%d)", (int)err, (int)MAX_ERRC);
+	        DLOGW(DC_PWR, "error %d %d", (int)err, (int)MAX_ERRC);
 	        return;
 	    }
 	    errC *tmp = (errC *)realloc(globalPayload.errC, (nerr + 1) * sizeof(errC));
@@ -2266,7 +2267,7 @@ void addErrC(long ts, uint8_t err){
     globalPayload.errC = tmp;
     globalPayload.errC[nerr].ts = ts;
     globalPayload.errC[nerr].err = err;
-    DLOG(DC_PWR, "error %d queued ts=%ld (%u queued)", (int)err, ts, (unsigned int)(nerr + 1U));		
+    DLOG(DC_PWR, "error %d %ld %u", (int)err, ts, (unsigned int)(nerr + 1U));		
 //		my_fprintf(HT_USART1,"Added error: ts= %l, err= %d\n",ts, err);
     nerr++;
 }
@@ -2305,7 +2306,7 @@ static void cookPublishStop(void) {
     if (cook_stops < COOK_STOPS_DOUBLING_MAX) {
         cook_stops++;
     }
-    DLOGW(DC_COOK, "upload stopped, next try in %lu s, %d stored", cook_upload_backoff_s,
+    DLOGW(DC_COOK, "upload %lu %d", cook_upload_backoff_s,
           (int)Emulated_EEPROM_Read_Cooking_Session_Num());
     g_check_cook_publish = false;
     g_cook_chunk_size = 0;
@@ -2324,7 +2325,7 @@ static void cookPublishFailed(uint8_t why) {
     g_sent_is_agg = false;
     g_essential_sent_count = 0;
     failed_send_count++;
-    DLOGE(DC_MQTT, "cook %s after %u ms, nothing erased, fail %d of %d",
+    DLOGE(DC_MQTT, "cook %s %u %d %d",
           (why == COOK_FAIL_NOT_WRITTEN) ? "not written" : (why == COOK_FAIL_ERROR) ? "not confirmed" : "result unknown",
           (unsigned int)(bftm0_ct - pub_t0_ms), (int)failed_send_count, (int)MAX_RETRY_PUBLISH_RESP);
     if (why == COOK_FAIL_UNKNOWN && currentConnState == CONNECTED) {
@@ -2352,7 +2353,7 @@ static void cookPublishFailed(uint8_t why) {
 /* 1.1.4 safe upload: end the MQTT session without marking the "once" connection as done. Any result
  * still owed by the modem for an earlier publish is dropped with the session. */
 static void mqttSessionReset(void) {
-    DLOGW(DC_MQTT, "session reset: an earlier publish result is unknown");
+    DLOGW(DC_MQTT, "sessio");
     sendToGSM("AT+CMQTTDISC=0");
     sendToGSM("AT+CMQTTREL=0");
     sendToGSM("AT+CMQTTSTOP");
@@ -2373,7 +2374,7 @@ static bool cookAckSessionUp(void) {
     if (q.response != NULL && strstr(q.response, "tcp://") != NULL) {
         return true;
     }
-    DLOGW(DC_MQTT, "PUBACK seen but no live session reported: not confirmed, nothing erased");
+    DLOGW(DC_MQTT, "PUBACK");
     if (q.success || (q.response != NULL && strstr(q.response, "ERROR") != NULL)) {
         mqttSessionLost();
     }
@@ -2408,7 +2409,7 @@ static void cookPublishAcked(void) {
         g_cook_chunk_size = 0;
         g_check_cook_publish = false;
         remaining = Emulated_EEPROM_Read_Cooking_Session_Num();
-        DLOG(DC_COOK, "acked %u record(s) from #%u, left %d", (unsigned int)n, (unsigned int)g_cook_chunk_start, (int)remaining);
+        DLOG(DC_COOK, "acked %u %u %d", (unsigned int)n, (unsigned int)g_cook_chunk_start, (int)remaining);
         if (remaining > 0 && cookUploadStateOk()) {
             payloadDelay();
         } else {
@@ -2426,7 +2427,7 @@ static void cookPublishAcked(void) {
         uint16_t n = g_essential_sent_count;
         int32_t now = Emulated_EEPROM_Read_Cooking_Session_Num();
         if (n == 0U || now < (int32_t)n) {
-            DLOGE(DC_COOK, "essential acked but store changed (%d < %u): nothing erased", (int)now, (unsigned int)n);
+            DLOGE(DC_COOK, "ess %d %u", (int)now, (unsigned int)n);
         } else if (g_sent_is_agg) {
             /* 1.1.4 (D-16): the n-1 oldest raw records plus the aggregate were covered. Raw records stored
              * during the wait are newer and are kept; so is anything folded into the aggregate meanwhile. */
@@ -2434,13 +2435,13 @@ static void cookPublishAcked(void) {
                 (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, (uint32_t)(n - 1U));
             }
             if (cookAggKeepRemainder()) {
-                DLOG(DC_COOK, "essential acked, %u covered erased, aggregate remainder kept", (unsigned int)(n - 1U));
+                DLOG(DC_COOK, "ess %u", (unsigned int)(n - 1U));
             } else {
                 (void)Emulated_EEPROM_Delete_Aggregate();
-                DLOG(DC_COOK, "essential acked, %u covered erased with the aggregate", (unsigned int)(n - 1U));
+                DLOG(DC_COOK, "ess %u", (unsigned int)(n - 1U));
             }
         } else {
-            DLOG(DC_COOK, "essential acked, deleting %u covered of %d", (unsigned int)n, (int)now);
+            DLOG(DC_COOK, "ess %u %d", (unsigned int)n, (int)now);
             (void)Emulated_EEPROM_Delete_Cook_Sessions_Range(0, n);
         }
         g_sent_is_agg = false;
@@ -2474,7 +2475,7 @@ static void auxPubCheck(void) {
         respPubResult(ok);
     }
     if (ok) {
-        DLOG(DC_MQTT, "puback %s ok %u ms", auxKindName(kind), (unsigned int)(bftm0_ct - pub_t0_ms));
+        DLOG(DC_MQTT, "puback %s %u", auxKindName(kind), (unsigned int)(bftm0_ct - pub_t0_ms));
     } else {
         DLOGE(DC_MQTT, "%s %s", auxKindName(kind),
               (gsm_mqtt_pub_seq != aux_pub_seq) ? "publish error" : "puback timeout 65 s");
@@ -2497,7 +2498,7 @@ static void auxPubCheck(void) {
         } else {
             /* Meta stays due. Wait longer before the next attempt so it cannot repeat in a loop. */
             meta_retry_s = (meta_retry_s < PUB_RETRY_SECOND_S) ? PUB_RETRY_SECOND_S : PUB_RETRY_MAX_S;
-            DLOGW(DC_MQTT, "meta stays due, retry in %u s", (unsigned int)meta_retry_s);
+            DLOGW(DC_MQTT, "meta %u", (unsigned int)meta_retry_s);
         }
     } else if (kind == AUX_PUB_ERR) {
         if (ok) {
@@ -2519,7 +2520,7 @@ static void auxPubCheck(void) {
             err_batch_n = 0;
         } else {
             err_retry_s = (err_retry_s < PUB_RETRY_SECOND_S) ? PUB_RETRY_SECOND_S : PUB_RETRY_MAX_S;
-            DLOGW(DC_MQTT, "errors stay queued, retry in %u s", (unsigned int)err_retry_s);
+            DLOGW(DC_MQTT, "errors %u", (unsigned int)err_retry_s);
         }
         err_sent_n = 0;
     }
@@ -2547,7 +2548,7 @@ void checkMQTTConnection(void) {
     /* 1.1.4: a pu that changed keepAlive or persistentFlag takes effect on the live connection: once
      * nothing is in flight (its response included), reconnect. connect() clears both flags. */
     if ((keep_alive_changed || persistent_flag_changed) && currentConnState == CONNECTED && !cookPublishBusy()) {
-        DLOG(DC_MQTT, "ka/ps changed: reconnect to apply");
+        DLOG(DC_MQTT, "ka");
         mqttFullTeardown();
         connDelay(2);
         return;
@@ -2584,7 +2585,7 @@ void checkMQTTConnection(void) {
             GSMResponse q = GSMsendATCommand("AT+CMQTTCONNECT?");
             if (q.success && q.response != NULL &&
                 strstr(q.response, "tcp://") != NULL) {
-                DLOGW(DC_MQTT, "connect URC missed, session found by query");
+                DLOGW(DC_MQTT, "connec");
                 enterConnState(CONNECTED);
             } else if ((device_time - mqtt_connect_t0) >= MQTT_CONNECT_TIMEOUT_S) {
                 mqttConnectFailed();
@@ -2603,7 +2604,7 @@ void checkMQTTConnection(void) {
     const char *rxStr = rx_snap;
 
     if (strstr(rxStr, "+CMQTTCONNECT: 0,0") != NULL) {
-        DLOG(DC_MQTT, "broker accepted connect");
+        DLOG(DC_MQTT, "broker");
         enterConnState(CONNECTED);
         UART0_ClearRxBuffer();
         return;
@@ -2629,7 +2630,7 @@ void checkMQTTConnection(void) {
         while ((p = strstr(p, "+CMQTTCONNECT: 0,")) != NULL) {
             const char *code = p + 17; /* strlen("+CMQTTCONNECT: 0,") */
             if (code[0] >= '1' && code[0] <= '9') {
-                DLOGE(DC_MQTT, "connect refused, code %c%c", code[0], (code[1] >= '0' && code[1] <= '9') ? code[1] : ' ');
+                DLOGE(DC_MQTT, "connec %c %c", code[0], (code[1] >= '0' && code[1] <= '9') ? code[1] : ' ');
                 mqttConnectFailed();
                 UART0_ClearRxBuffer();
                 return;
@@ -2644,14 +2645,14 @@ void checkMQTTConnection(void) {
 }
 
 void gracefulDisconnect(void){
-		DLOG(DC_MQTT, "disconnect");
+		DLOG(DC_MQTT, "discon");
 		sendToGSM("AT+CMQTTDISC=0");
 		isSubscribedTopic = false;
 		enterConnState(DISCONNECTED);
 }
 
 void mqttFullTeardown(void){
-		DLOG(DC_MQTT, "teardown (DISC/REL/STOP)");
+		DLOG(DC_MQTT, "teardo");
 		sendToGSM("AT+CMQTTDISC=0");
 		sendToGSM("AT+CMQTTREL=0");
 		sendToGSM("AT+CMQTTSTOP");
@@ -2701,7 +2702,7 @@ void subscribeTopic(void) {
         sendToGSMAndPrintResponse(HT_UART0, serial_str, "OK");
 
         isSubscribedTopic = true;
-        DLOG(DC_MQTT, "subscribed to %s", serial_str);
+        DLOG(DC_MQTT, "subscr %s", serial_str);
     }
 }
 
@@ -2776,7 +2777,7 @@ static bool fwSaveDownload(uint32_t http_len) {
     if (r == NULL || strtoul(r + 14, NULL, 10) == 0u) {     /* saved, or no line at all: the size decides */
         size = otaFileSize();
     }
-    DLOG(DC_OTA, "saved %lu of %lu", (unsigned long)size, (unsigned long)http_len);
+    DLOG(DC_OTA, "saved %lu %lu", (unsigned long)size, (unsigned long)http_len);
     return (bool)(size == http_len && size != 0u);
 }
 
@@ -2792,7 +2793,7 @@ void fwDownload(char data[]) {
         return;
     }
 
-    DLOG(DC_OTA, "download start");
+    DLOG(DC_OTA, "downlo");
     // Step 1: Delete existing firmware file if it exists
     const char *hex_name = "eCook3_OTA_TEST1.hex";
     const char *header   = "+FSLS: FILES:\r\n";
@@ -2812,20 +2813,26 @@ void fwDownload(char data[]) {
     }
 
     // Step 2: Retry HTTP download up to 5 times
-    char formattedCommand[128];
     int retryCount = 0;
     bool success = false;
     int httpStatus = 0;
 		
     while (retryCount < 5 && !success) {
+        int n;
         /* 1.1.4: each set-up command goes on as soon as the modem answers (fwAt), not after a fixed wait */
         fwAt("AT+CSSLCFG=\"sslversion\",1,3", 300);
         fwAt("AT+CSSLCFG=\"ignorertctime\",1,1", 300);
         fwAt("AT+CSSLCFG=\"enableSNI\",1,1", 300);
         fwAt("AT+HTTPINIT", 500);
 
-        sprintf(formattedCommand, "AT+HTTPPARA=\"URL\",\"%s\"", fw_url);
-        fwAt(formattedCommand, 500);
+        n = snprintf(g_cook_json_buf, sizeof(g_cook_json_buf), "AT+HTTPPARA=\"URL\",\"%s\"",
+                     fw_url ? fw_url : "");
+        if (n <= 0 || n >= (int)sizeof(g_cook_json_buf)) {
+            fwAt("AT+HTTPTERM", 500);
+            retryCount++;
+            continue;
+        }
+        fwAt(g_cook_json_buf, 500);
         fwAt("AT+HTTPPARA=\"SSLCFG\",1", 500);
 
          if (fwUpdate.xapi == 1) {
@@ -2849,16 +2856,16 @@ void fwDownload(char data[]) {
             httpResp = strstr(rxBuf, "+HTTPACTION:");
         }
         if (httpResp == NULL) {
-            DLOGW(DC_OTA, "http try %d: no +HTTPACTION in 120 s", retryCount + 1);
+            DLOGW(DC_OTA, "http %d", retryCount + 1);
         }
         if (httpResp) {
             int method, status, length;
             if (strScan(httpResp, "+HTTPACTION: %d,%d,%d", &method, &status, &length) == 3) {
                 httpStatus = status;
                 if (status == 200) {
-                    DLOG(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
+                    DLOG(DC_OTA, "http %d %d %d", retryCount + 1, status, length);
                 } else {
-                    DLOGW(DC_OTA, "http try %d status %d len %d", retryCount + 1, status, length);
+                    DLOGW(DC_OTA, "http %d %d %d", retryCount + 1, status, length);
                 }
                 /* 1.1.4: the try counts only when the file is on the modem, complete (fwSaveDownload) */
                 if (status == 200 && fwSaveDownload((uint32_t)length)) {
@@ -2878,7 +2885,7 @@ void fwDownload(char data[]) {
     (void)httpStatus; /* reserved for future use (e.g. error reporting) */
 
     if (!success) {
-        DLOGE(DC_OTA, "download failed after %d tries, last status %d", retryCount, httpStatus);
+        DLOGE(DC_OTA, "dl %d %d", retryCount, httpStatus);
         fwStatusSet(FWST_DL_FAIL);
         handleSyncLED(LED_OFF, 'b');        
         fileTriggered = false;

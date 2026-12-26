@@ -119,17 +119,7 @@ void BFTM0_IRQHandler(void) {
 		i2c_1_SlaveReceive((uint8_t *)I2C1_Rx_Data, 16);
 	}
 	
-	// Feed watchdog timer every 200ms to prevent reset during normal operation
-	// This ensures watchdog is fed even if main loop is blocked or device is in sleep
-	static uint16_t wdt_feed_counter = 0;
 	static uint16_t factory_led_counter = 0;
-	wdt_feed_counter++;
-	if(wdt_feed_counter >= 200) {  // Every 200ms (200 x 1ms ticks)
-		wdt_feed_counter = 0;
-		if (HT_CKCU->APBCCR1 & (1 << 4)) {  // Check if WDT clock is enabled
-			WDT_Restart();
-		}
-	}
 
 	factory_led_counter++;
 	if (factory_led_counter >= 50) {
@@ -166,6 +156,9 @@ void BFTM0_Delay_ms(uint32_t ms)
 	uint32_t start_time = bftm0_ct;
 	while ((bftm0_ct - start_time) < ms) {
 		GPTM0_ProcessEvents();
+		if (HT_CKCU->APBCCR1 & (1 << 4)) {
+			WDT_Restart();
+		}
 	}
 }
 

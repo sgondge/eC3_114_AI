@@ -47,7 +47,6 @@ typedef enum {
     STATE_FACTORY,
     STATE_LOCK,
     STATE_SYNC,
-    STATE_PAYGO,
 		STATE_TIMER,
 		STATE_COUNTDOWN
 } State;
@@ -86,14 +85,14 @@ typedef enum {
 // Function prototypes
 void enterState(State newState);
 void handleEvent(Event event);
+void sessionCloseService(void);
 void stateIdleHandler(Event event);
 void stateCookingHandler(Event event);
-//void stateErrorHandler(Event event);
+void stateErrorHandler(Event event);
 void stateOnOffHandler(Event event);
 void stateFactoryHandler(Event event);
 void stateLockHandler(Event event);
 void stateSyncHandler(Event event);
-void statePayGoHandler(Event event);
 void stateTimerHandler(Event event);
 void stateCountDownHandler(Event event);
 Event getEventFromInput(u8 input);

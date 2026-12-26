@@ -299,7 +299,7 @@ static int bk_get(bk_rd_t *r) {
             if (++tries >= BK_FETCH_TRIES) {
                 return BK_EIO;                          /* the link is broken, not noisy */
             }
-            DLOGW(DC_OTA, "bk read %lu short, again (%u)", (unsigned long)r->off, (unsigned int)tries);
+            DLOGW(DC_OTA, "bk %lu %u", (unsigned long)r->off, (unsigned int)tries);
         }
         r->off += want;
         r->len = (uint16_t)want;
@@ -478,7 +478,7 @@ bool otaBackupBeforeUpdate(bool useBackup) {
     if (!useBackup) {
         /* 1.1.4: backup switched off by the "fw" command. Stale files are gone (above), so the next boot
          * restores nothing; the blocks in flash are erased by the bootloader. */
-        DLOGW(DC_OTA, "backup off (usageBackup=0), %d block(s) will be erased by the update", (int)n);
+        DLOGW(DC_OTA, "backup %d", (int)n);
         return true;
     }
     /* 1.1.4: the animation runs backwards while the blocks are written and checked, forwards in the rest
@@ -531,7 +531,7 @@ void otaBackupService(void) {
             uint32_t h = bk_size(OTA_HEX);
             if (h != 0u && h != BK_NOANS) {
                 bk_del(OTA_HEX);
-                DLOG(DC_OTA, "boot: old fw file deleted (%lu bytes)", (unsigned long)h);
+                DLOG(DC_OTA, "boot %lu", (unsigned long)h);
             }
         }
     } else if (g_bk_st == BK_ST_RESTORE) {

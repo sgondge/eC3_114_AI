@@ -1,10 +1,11 @@
 cppcheck report for Project_54253.uvprojx
-Generated: 2026-12-24 20:19:55   cppcheck: C:\Program Files\Cppcheck\cppcheck.exe
-Files analysed: 31
+Generated: 2026-12-25 01:10:53   cppcheck: C:\Program Files\Cppcheck\cppcheck.exe
+Files analysed: 32
 
-C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\project\AP\RTC.c(174): note: [cppcheck] duplicateExpressionTernary: Same expression in both branches of ternary operator.
+C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\project\AP\ota_commands.c(302): note: [cppcheck] constParameterCallback: Parameter 'node' can be declared as pointer to const. However it seems that 'pu_apply_metaFreqHz' is a callback function, if 'node' is declared with const you might also need to cast function pointer(s).
+C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\project\AP\RTC.c(185): note: [cppcheck] duplicateExpressionTernary: Same expression in both branches of ternary operator.
 
- Findings: 1  (1 style)
- Most frequent: duplicateExpressionTernary x1
+ Findings: 2  (2 style)
+ Most frequent: duplicateExpressionTernary x1, constParameterCallback x1
  Time: 1.0s   Reports: C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\cppcheck\reports\AP_cppcheck.xml, C:\Users\sgond\OneDrive\Desktop\eC3_114_AI\cppcheck\reports\AP_cppcheck.txt
 ====================================================================================================

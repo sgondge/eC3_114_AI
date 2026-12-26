@@ -309,7 +309,7 @@ void respRetryService(void)
     if (resp_left == 0U || resp_sent || currentConnState != CONNECTED || cookPublishBusy() || mqttPubWaiting()) {
         return;
     }
-    DLOGW(DC_CMD, "resp cid=%d sent again", resp_cid);
+    DLOGW(DC_CMD, "resp %d", resp_cid);
     (void)mqtt_send_action_response(resp_ty, resp_cid, resp_ok, 1);
 }
 
@@ -572,7 +572,7 @@ static GSMResponse gsm_send_at_command_core(const char *command, uint32_t timeou
             gsm_dbg_hook(resp.response, 1);
         }
         if (!resp.success) {
-            DLOGW(DC_GSM, "%s: no OK in %u ms", command, (unsigned int)timeout_ms);
+            DLOGW(DC_GSM, "no %s %u", command, (unsigned int)timeout_ms);
         }
     }
     gsm_at_exchange_busy = 0;
@@ -1488,3 +1488,326 @@ void Systick_Delay_us( u32 Dealy_Cnt )
 		}
 	}	
 }
+
+#ifndef SIM_HOST
+/* Compact printf family for the AP image. Microlib printfa.o is ~2.4 KB because
+ * any %f pulls the float formatter; this covers the formats the firmware uses. */
+typedef struct {
+	char *buf;
+	size_t cap;
+	size_t used;
+	uint8_t to_stdout;
+} mini_sink_t;
+
+static void mini_putc(mini_sink_t *k, char c) {
+	if (k->to_stdout) {
+		fputc((int)(unsigned char)c, stdout);
+	} else if (k->buf != NULL && k->cap > 0U && k->used + 1U < k->cap) {
+		k->buf[k->used] = c;
+	}
+	k->used++;
+}
+
+static void mini_puts(mini_sink_t *k, const char *s) {
+	if (s == NULL) {
+		s = "(null)";
+	}
+	while (*s) {
+		mini_putc(k, *s++);
+	}
+}
+
+static void mini_put_u64(mini_sink_t *k, unsigned long long v, unsigned base, unsigned width, char pad, int upper) {
+	char tmp[16];
+	unsigned n = 0;
+	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	do {
+		tmp[n++] = digits[v % (unsigned long long)base];
+		v /= (unsigned long long)base;
+	} while (v != 0ULL && n < sizeof(tmp));
+	while (n < width && n < sizeof(tmp)) {
+		tmp[n++] = pad;
+	}
+	while (n) {
+		mini_putc(k, tmp[--n]);
+	}
+}
+
+static void mini_put_i64(mini_sink_t *k, long long v, unsigned width, char pad) {
+	if (v < 0) {
+		mini_putc(k, '-');
+		if (width > 0U) {
+			width--;
+		}
+		mini_put_u64(k, (unsigned long long)(-(v + 1)) + 1ULL, 10U, width, pad, 0);
+	} else {
+		mini_put_u64(k, (unsigned long long)v, 10U, width, pad, 0);
+	}
+}
+
+static void mini_put_f2(mini_sink_t *k, double v) {
+	unsigned long ip;
+	unsigned long fp;
+	if (v < 0.0) {
+		mini_putc(k, '-');
+		v = -v;
+	}
+	v += 0.005;
+	ip = (unsigned long)v;
+	fp = (unsigned long)((v - (double)ip) * 100.0);
+	if (fp >= 100UL) {
+		ip++;
+		fp -= 100UL;
+	}
+	mini_put_u64(k, (unsigned long long)ip, 10U, 0U, ' ', 0);
+	mini_putc(k, '.');
+	mini_putc(k, (char)('0' + (fp / 10UL)));
+	mini_putc(k, (char)('0' + (fp % 10UL)));
+}
+
+static int mini_format(mini_sink_t *k, const char *fmt, va_list ap) {
+	while (*fmt) {
+		unsigned width = 0;
+		char pad = ' ';
+		int longness = 0;
+		int sizeness = 0;
+		int prec = -1;
+		char spec;
+		if (*fmt != '%') {
+			mini_putc(k, *fmt++);
+			continue;
+		}
+		fmt++;
+		if (*fmt == '%') {
+			mini_putc(k, '%');
+			fmt++;
+			continue;
+		}
+		if (*fmt == '0') {
+			pad = '0';
+			fmt++;
+		}
+		while (*fmt >= '0' && *fmt <= '9') {
+			width = width * 10U + (unsigned)(*fmt - '0');
+			fmt++;
+		}
+		if (*fmt == '.') {
+			fmt++;
+			prec = 0;
+			while (*fmt >= '0' && *fmt <= '9') {
+				prec = prec * 10 + (*fmt - '0');
+				fmt++;
+			}
+		}
+		while (*fmt == 'l') {
+			longness++;
+			fmt++;
+		}
+		if (*fmt == 'z') {
+			sizeness = 1;
+			fmt++;
+		}
+		spec = *fmt ? *fmt++ : '\0';
+		if (spec == 's') {
+			mini_puts(k, va_arg(ap, const char *));
+		} else if (spec == 'c') {
+			mini_putc(k, (char)va_arg(ap, int));
+		} else if (spec == 'd' || spec == 'i') {
+			long long v;
+			if (longness >= 2) {
+				v = va_arg(ap, long long);
+			} else if (longness == 1) {
+				v = va_arg(ap, long);
+			} else if (sizeness) {
+				v = (long long)va_arg(ap, size_t);
+			} else {
+				v = va_arg(ap, int);
+			}
+			mini_put_i64(k, v, width, pad);
+		} else if (spec == 'u') {
+			unsigned long long v;
+			if (longness >= 2) {
+				v = va_arg(ap, unsigned long long);
+			} else if (longness == 1) {
+				v = va_arg(ap, unsigned long);
+			} else if (sizeness) {
+				v = (unsigned long long)va_arg(ap, size_t);
+			} else {
+				v = va_arg(ap, unsigned int);
+			}
+			mini_put_u64(k, v, 10U, width, pad, 0);
+		} else if (spec == 'x' || spec == 'X') {
+			unsigned long long v;
+			if (longness >= 2) {
+				v = va_arg(ap, unsigned long long);
+			} else if (longness == 1) {
+				v = va_arg(ap, unsigned long);
+			} else if (sizeness) {
+				v = (unsigned long long)va_arg(ap, size_t);
+			} else {
+				v = va_arg(ap, unsigned int);
+			}
+			mini_put_u64(k, v, 16U, width, pad, spec == 'X');
+		} else if (spec == 'f' || spec == 'F') {
+			(void)prec;
+			mini_put_f2(k, va_arg(ap, double));
+		} else if (spec != '\0') {
+			mini_putc(k, '%');
+			mini_putc(k, spec);
+		}
+	}
+	if (k->buf != NULL && k->cap > 0U) {
+		size_t term = (k->used < k->cap) ? k->used : (k->cap - 1U);
+		k->buf[term] = '\0';
+	}
+	return (int)k->used;
+}
+
+int snprintf(char *s, size_t n, const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = s;
+	k.cap = n;
+	k.used = 0;
+	k.to_stdout = 0;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+
+int sprintf(char *s, const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = s;
+	k.cap = (size_t)0x7fffffff;
+	k.used = 0;
+	k.to_stdout = 0;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+
+int printf(const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = NULL;
+	k.cap = 0;
+	k.used = 0;
+	k.to_stdout = 1;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+
+#if defined(__CC_ARM)
+int __2snprintf(char *s, size_t n, const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = s;
+	k.cap = n;
+	k.used = 0;
+	k.to_stdout = 0;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+
+int __2sprintf(char *s, const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = s;
+	k.cap = (size_t)0x7fffffff;
+	k.used = 0;
+	k.to_stdout = 0;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+
+int __2printf(const char *fmt, ...) {
+	mini_sink_t k;
+	va_list ap;
+	int r;
+	k.buf = NULL;
+	k.cap = 0;
+	k.used = 0;
+	k.to_stdout = 1;
+	va_start(ap, fmt);
+	r = mini_format(&k, fmt, ap);
+	va_end(ap);
+	return r;
+}
+#endif
+
+/* JSON numbers and metaFreqHz strings. Avoids microlib strtod/scanf_fp. */
+double strtod(const char *nptr, char **endptr) {
+	const char *s = nptr;
+	int neg = 0;
+	int any = 0;
+	double v = 0.0;
+	if (s == NULL) {
+		if (endptr) {
+			*endptr = (char *)nptr;
+		}
+		return 0.0;
+	}
+	while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+		s++;
+	}
+	if (*s == '+' || *s == '-') {
+		neg = (*s == '-');
+		s++;
+	}
+	while (*s >= '0' && *s <= '9') {
+		v = v * 10.0 + (double)(*s - '0');
+		s++;
+		any = 1;
+	}
+	if (*s == '.') {
+		double place = 0.1;
+		s++;
+		while (*s >= '0' && *s <= '9') {
+			v += (double)(*s - '0') * place;
+			place *= 0.1;
+			s++;
+			any = 1;
+		}
+	}
+	if (any && (*s == 'e' || *s == 'E')) {
+		const char *e = s + 1;
+		int eneg = 0;
+		int exp = 0;
+		int eany = 0;
+		if (*e == '+' || *e == '-') {
+			eneg = (*e == '-');
+			e++;
+		}
+		while (*e >= '0' && *e <= '9') {
+			exp = exp * 10 + (*e - '0');
+			e++;
+			eany = 1;
+		}
+		if (eany) {
+			while (exp--) {
+				v = eneg ? (v / 10.0) : (v * 10.0);
+			}
+			s = e;
+		}
+	}
+	if (endptr) {
+		*endptr = (char *)(any ? s : nptr);
+	}
+	return (any && neg) ? -v : v;
+}
+#endif
+

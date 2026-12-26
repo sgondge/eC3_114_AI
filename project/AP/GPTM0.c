@@ -139,7 +139,7 @@ void GPTM0_ProcessEvents(void)
 		Key_L_Pan_3s_Value = 0;
 		deviceInteraction();
 		if (currentState == STATE_FACTORY) {
-			printf("EVENT:%d\n", EVENT_L_PLATE_SELECT_KEY_LONG);
+			printf("E:%d\n", EVENT_L_PLATE_SELECT_KEY_LONG);
 		}
 		handleEvent(EVENT_L_PLATE_SELECT_KEY_LONG);
 	}
@@ -148,7 +148,7 @@ void GPTM0_ProcessEvents(void)
 		Key_R_Pan_10s_Value = 0;
 		deviceInteraction();
 		if (currentState == STATE_FACTORY) {
-			printf("EVENT:%d\n", EVENT_R_PLATE_SELECT_KEY_LONG);
+			printf("E:%d\n", EVENT_R_PLATE_SELECT_KEY_LONG);
 		}
 		handleEvent(EVENT_R_PLATE_SELECT_KEY_LONG);
 	}
@@ -159,9 +159,9 @@ void GPTM0_ProcessEvents(void)
 		Event event = getEventFromInput(queued_key);
 
 		if (event != EVENT_INVALID) {
-			DLOG(DC_FSM, "key %d in %s", (int)event, fsmStateName((int)currentState));
+			DLOG(DC_FSM, "key %d %s", (int)event, fsmStateName((int)currentState));
 			deviceInteraction();
-			(currentState == STATE_FACTORY) ? printf("EVENT:%d\n", event) : (int)0;
+			(currentState == STATE_FACTORY) ? printf("E:%d\n", event) : (int)0;
 			handleEvent(event);
 		}
 	}
@@ -173,21 +173,21 @@ void GPTM0_ProcessEvents(void)
 
 		if (currentState == STATE_COOKING || currentState == STATE_LOCK) {
 			if (stoveErrCode(0) != 8 && !left.error) {
-				DLOGW(DC_PWR, "L err %d, session closed", (int)stoveErrCode(0));
+				DLOGW(DC_PWR, "L %d", (int)stoveErrCode(0));
 				left.error = true;
 				closeSession(&leftPanSession);
 			} else if (stoveErrCode(0) == 8 && left.error) {
-				DLOG(DC_PWR, "L err cleared");
+				DLOG(DC_PWR, "L");
 				left.error = false;
 			}
 
 			if (eCooker.numberOfPlates == DOUBLE_STOVE) {
 				if (stoveErrCode(1) != 8 && !right.error) {
-					DLOGW(DC_PWR, "R err %d, session closed", (int)stoveErrCode(1));
+					DLOGW(DC_PWR, "R %d", (int)stoveErrCode(1));
 					right.error = true;
 					closeSession(&rightPanSession);
 				} else if (stoveErrCode(1) == 8 && right.error) {
-					DLOG(DC_PWR, "R err cleared");
+					DLOG(DC_PWR, "R");
 					right.error = false;
 				}
 			}

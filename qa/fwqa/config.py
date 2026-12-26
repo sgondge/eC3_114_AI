@@ -79,6 +79,15 @@ class Config:
         w = shutil.which(name)
         if w:
             return w
+        executable = f"{name}.exe" if sys.platform == "win32" else name
+        local_dirs = (
+            self.tools_dir / ("Scripts" if sys.platform == "win32" else "bin"),
+            self.tools_dir / "cmake" / "data" / "bin",
+        )
+        for directory in local_dirs:
+            p = directory / executable
+            if p.exists():
+                return str(p)
         if sys.platform == "win32":
             for base in (r"C:\Program Files", r"C:\Program Files (x86)"):
                 for sub in (name, name.capitalize()):

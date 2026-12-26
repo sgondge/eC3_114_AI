@@ -9,7 +9,6 @@ from fwqa import testkit
 
 @pytest.mark.covers("bug:1", "src:project/AP/BFTM0.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #1: Watchdog is fed from interrupt context (project/AP/BFTM0.c:130)')
 def test_bug_0001():
     """BUG-1 [HIGH] Watchdog is fed from interrupt context"""
     assert '454474d72beb98d1' not in testkit.fingerprints(), (
@@ -18,16 +17,14 @@ def test_bug_0001():
 
 @pytest.mark.covers("bug:2", "src:project/AP/BFTM0.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #2: Flash erase/program reachable from interrupt context (project/AP/BFTM0.c:143)')
 def test_bug_0002():
     """BUG-2 [HIGH] Flash erase/program reachable from interrupt context"""
     assert 'b45a434c595415d8' not in testkit.fingerprints(), (
-        'defect is present: Flash erase/program reachable from interrupt context at project/AP/BFTM0.c:143. Do not touch flash from an ISR: set a `session_close_pending` flag in the ISR and perform closeSession()/store writes from the main loop (or guard the store with a lock and defer from ISR).')
+        'defect is present: Flash erase/program reachable from interrupt context at project/AP/BFTM0.c:133. Do not touch flash from an ISR: set a `session_close_pending` flag in the ISR and perform closeSession()/store writes from the main loop (or guard the store with a lock and defer from ISR).')
 
 
 @pytest.mark.covers("bug:3", "src:project/AP/EEPROM.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #3: Watchdog is fed from interrupt context (project/AP/EEPROM.c:122)')
 def test_bug_0003():
     """BUG-3 [HIGH] Watchdog is fed from interrupt context"""
     assert 'de63a47d79e7f981' not in testkit.fingerprints(), (
@@ -36,7 +33,6 @@ def test_bug_0003():
 
 @pytest.mark.covers("bug:4", "src:project/AP/Payload.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #4: Large local buffer on a tiny stack (project/AP/Payload.c:1667)')
 def test_bug_0004():
     """BUG-4 [HIGH] Large local buffer on a tiny stack"""
     assert 'f229b3444749fdc3' not in testkit.fingerprints(), (
@@ -45,7 +41,6 @@ def test_bug_0004():
 
 @pytest.mark.covers("bug:5", "src:project/AP/Payload.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #5: Unbounded string/buffer function (project/AP/Payload.c:2827)')
 def test_bug_0005():
     """BUG-5 [HIGH] Unbounded string/buffer function"""
     assert 'bc2ec6c88d6da39b' not in testkit.fingerprints(), (
@@ -54,7 +49,6 @@ def test_bug_0005():
 
 @pytest.mark.covers("bug:6", "src:project/AP/RTC.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #6: Unbounded hardware flag poll (project/AP/RTC.c:89)')
 def test_bug_0006():
     """BUG-6 [HIGH] Unbounded hardware flag poll"""
     assert 'f291d43120b62c70' not in testkit.fingerprints(), (
@@ -63,7 +57,6 @@ def test_bug_0006():
 
 @pytest.mark.covers("bug:7", "src:project/AP/cli.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #7: Large local buffer on a tiny stack (project/AP/cli.c:1091)')
 def test_bug_0007():
     """BUG-7 [HIGH] Large local buffer on a tiny stack"""
     assert '966f8d53b82f6168' not in testkit.fingerprints(), (
@@ -72,7 +65,6 @@ def test_bug_0007():
 
 @pytest.mark.covers("bug:8", "src:project/AP/FSM.c")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #8: [ui] State STATE_ERROR has no event handler and no state-owned exit (project/AP/FSM.c:449)')
 def test_bug_0008():
     """BUG-8 [HIGH] [ui] State STATE_ERROR has no event handler and no state-owned exit"""
     assert '3a8a9b00ab26c7c3' not in testkit.fingerprints(), (
@@ -81,19 +73,17 @@ def test_bug_0008():
 
 @pytest.mark.covers("bug:11")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #11: Resource budget FAIL: flash.AP.used_pct = 99.91% (map:AP)')
 def test_bug_0011():
-    """BUG-11 [HIGH] Resource budget FAIL: flash.AP.used_pct = 99.91%"""
+    """BUG-11 [MEDIUM] Resource budget WARN: flash.AP.used_pct = 90.64%"""
     assert '639c68662acb2396' not in testkit.fingerprints(), (
-        'defect is present: Resource budget FAIL: flash.AP.used_pct = 99.91% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
+        'defect is present: Resource budget WARN: flash.AP.used_pct = 90.64% at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
 
 
 @pytest.mark.covers("bug:12")
 @pytest.mark.kind("regression")
-@pytest.mark.xfail(strict=True, reason='open bug #12: Resource budget WARN: ram.unallocated_bytes = 256B (map:AP)')
 def test_bug_0012():
-    """BUG-12 [MEDIUM] Resource budget WARN: ram.unallocated_bytes = 256B"""
+    """BUG-12 [HIGH] Resource budget FAIL: ram.unallocated_bytes = 248B"""
     assert '54a7a8b6cc22eeb7' not in testkit.fingerprints(), (
-        'defect is present: Resource budget WARN: ram.unallocated_bytes = 256B at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
+        'defect is present: Resource budget FAIL: ram.unallocated_bytes = 248B at map:AP. Free flash/RAM before adding code (remove dead code reported by DEAD001, compile with size optimisation, shrink buffers), and keep a hard gate on this metric in CI.')
 
 

@@ -86,8 +86,19 @@ void RTC_Configuration(void)
   /* Configure Low Speed External clock (LSE)                                                               */
   RTC_LSESMConfig(RTC_LSESM_FAST);
   RTC_LSECmd(ENABLE);
-  while (CKCU_GetClockReadyStatus(CKCU_FLAG_LSERDY) == RESET);
-  RTC_ClockSourceConfig(RTC_SRC_LSE);
+  {
+    uint32_t lse_timeout_cnt = 0;
+    /* LSE can take up to a couple of seconds. Bound the wait so a missing crystal
+     * cannot hang boot; fall back to LSI if the ready flag never arrives. */
+    while ((CKCU_GetClockReadyStatus(CKCU_FLAG_LSERDY) == RESET) && (lse_timeout_cnt < 2000000u)) {
+      lse_timeout_cnt++;
+    }
+    if (CKCU_GetClockReadyStatus(CKCU_FLAG_LSERDY) == RESET) {
+      RTC_ClockSourceConfig(RTC_SRC_LSI);
+    } else {
+      RTC_ClockSourceConfig(RTC_SRC_LSE);
+    }
+  }
   #else
   RTC_ClockSourceConfig(RTC_SRC_LSI);
   #endif

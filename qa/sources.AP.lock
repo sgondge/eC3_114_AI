@@ -38,6 +38,7 @@ project/AP/USART1.c
 project/AP/Utils.c
 project/AP/batVoltage.c
 project/AP/buzzer.c
+project/AP/cjson_mini.c
 project/AP/cli.c
 project/AP/dbg_log.c
 project/AP/eCooker.c

@@ -83,7 +83,7 @@ The transition table of every machine is stored as a golden file; a changed tabl
 * **pytest**: one subprocess per file, in parallel, junit XML, per-file timeout with process-tree kill, per-test retry (passed-after-retry = *flaky*).
 * **hostc**: `c_unit/test_*.c` compiled with the detected compiler, `unity_lite.h` (Unity-compatible output). `// extract:` pulls real firmware functions in verbatim.
 * **sim**: `qa/sim/run.sh` on Linux with bash + gcc-multilib (+ qemu-user). Elsewhere the newest stored `qa/sim/results/*.txt` per scenario are imported, labelled *imported*, and never fail the gate.
-* **ctest**: optional, if a CMake project is added.
+* **ctest**: optional; requires CMake/CTest and a configured CMake build tree with `CTestTestfile.cmake`.
 * **Prioritisation**: last failure, recent failures, flaky history, never-run, changed files, cheap model/static tests first, duration.
 
 ## Bug lifecycle and self-learning

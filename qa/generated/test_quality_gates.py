@@ -48,7 +48,6 @@ def test_risk_01_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-02: 3 HIGH+ evidence item(s), e.g. WDT001: Watchdog is fed from interrupt context')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-02")
 def test_risk_02_has_no_high_severity_evidence():
@@ -85,7 +84,6 @@ def test_risk_05_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-06: 1 HIGH+ evidence item(s), e.g. LOOP001: Unbounded hardware flag poll')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-06")
 def test_risk_06_has_no_high_severity_evidence():
@@ -95,7 +93,6 @@ def test_risk_06_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-07: 2 HIGH+ evidence item(s), e.g. WDT001: Watchdog is fed from interrupt context')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-07")
 def test_risk_07_has_no_high_severity_evidence():
@@ -105,7 +102,6 @@ def test_risk_07_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-08: 1 HIGH+ evidence item(s), e.g. [ui] FSM003: State STATE_ERROR has no event handler and no state-owned exit')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-08")
 def test_risk_08_has_no_high_severity_evidence():
@@ -133,7 +129,6 @@ def test_risk_10_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-11: 3 HIGH+ evidence item(s), e.g. STACK001: Large local buffer on a tiny stack')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-11")
 def test_risk_11_has_no_high_severity_evidence():
@@ -143,7 +138,6 @@ def test_risk_11_has_no_high_severity_evidence():
     assert not hi, "; ".join(f"{e.severity} {e.text} {e.file}:{e.line}" for e in hi[:6])
 
 
-@pytest.mark.xfail(strict=True, reason='RISK-12: 1 HIGH+ evidence item(s), e.g. ISR002: Flash erase/program reachable from interrupt context')
 @pytest.mark.kind("static")
 @pytest.mark.covers("gate:RISK-12")
 def test_risk_12_has_no_high_severity_evidence():

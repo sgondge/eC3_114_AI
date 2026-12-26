@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 echo "== packages"
 sudo apt-get update -q
-sudo apt-get install -y -q gcc gcc-multilib make git python3 python3-pip python3-pytest cppcheck clang-tidy qemu-user rsync
+sudo apt-get install -y -q gcc gcc-multilib make git python3 python3-pip python3-pytest cmake cppcheck clang-tidy qemu-user rsync
 
 echo "== page 0 mapping (the simulated flash lives at address 0, like on the MCU)"
 if [ "$(cat /proc/sys/vm/mmap_min_addr)" != "0" ]; then

@@ -56,8 +56,8 @@ USE_STACK_ON_TOP    EQU     0
 
 ;//   <o> Stack Size (in Bytes, must 8 byte aligned) <0-16384:8>
 ;//       <i> Only meanful when the Stack Location = "After the RW/ZI/Heap" (USE_STACK_ON_TOP = 0).
-;//       <i> 2.5 KB: sendCookingSessionsChunk alone keeps a 1 KB payload buffer on the stack.
-Stack_Size          EQU     0xA00
+;//       <i> 2.0 KB: the 1 KB cook JSON buffer is static (g_cook_json_buf), not on the stack.
+Stack_Size          EQU     0x800
 
                     AREA    STACK, NOINIT, READWRITE, ALIGN = 3
 __HT_check_sp
@@ -69,8 +69,8 @@ __initial_sp
   ENDIF
 
 ;//   <o>  Heap Size (in Bytes) <0-16384:8>
-;//       <i> 6 KB: users are short-lived (cJSON objects, the 1 KB cook compaction page in EEPROM.c).
-Heap_Size           EQU     0x1800
+;//       <i> 5.5 KB: users are short-lived (cJSON objects and the 256 B command-response buffer).
+Heap_Size           EQU     0x1600
 
                     AREA    HEAP, NOINIT, READWRITE, ALIGN = 3
 __HT_check_heap

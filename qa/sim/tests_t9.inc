@@ -6,7 +6,8 @@
 
 enum { EV_SYNC = 1, EV_L = 2, EV_K0 = 3, EV_BOOST = 13, EV_R = 14, EV_LOCK = 15, EV_TIMER = 16, EV_ONOFF = 17,
        EV_LOCK_L = 20, EV_TIMER_L = 21, EV_SYNC_L = 23, EV_0B = 24, EV_L_L = 25, EV_R_L = 26 };
-enum { SS_ONOFF = 0, SS_IDLE = 1, SS_COOKING = 2, SS_FACTORY = 4, SS_LOCK = 5, SS_SYNC = 6, SS_TIMER = 8, SS_COUNTDOWN = 9 };
+/* 1.1.4: STATE_PAYGO (was 7, never entered) removed from the State enum, so TIMER/COUNTDOWN moved down by one */
+enum { SS_ONOFF = 0, SS_IDLE = 1, SS_COOKING = 2, SS_FACTORY = 4, SS_LOCK = 5, SS_SYNC = 6, SS_TIMER = 7, SS_COUNTDOWN = 8 };
 
 static void key(int ev) { sim_post(fw_key, ev); sim_run_ms(300); }
 static void offline_device(int plates) {   /* no SIM: stove works, nothing is uploaded */

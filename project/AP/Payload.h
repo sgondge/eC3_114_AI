@@ -5,6 +5,7 @@
 
 //extern const char* DEFAULT_FW_URL;
 extern const char* fw_url;
+extern char g_cook_json_buf[1024];
 	
 typedef enum {
     DISCONNECTED,

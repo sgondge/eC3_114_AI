@@ -559,7 +559,7 @@ void DeepSleepMode_Configuration(void)
 		unsigned long epoch_time_before_sleep = epoch_time;
 		unsigned long mono_time_before_sleep = mono_time;   /* 1.1.4 */
 		/* 1.1.4 debug: the USART1 clock stops below; let the last lines go out (at most 30 ms). */
-		DLOG(DC_SYS, "sleep enter");
+		DLOG(DC_SYS, "sleep");
 		dlog_drain(30);
 		
 		I2C_LowPowerBusRelease();
@@ -679,7 +679,7 @@ void DeepSleepMode_Configuration(void)
 		RETARGET_Configuration();
 		UART0_Configuration();
 		USART1_Configuration();
-		DLOG(DC_SYS, "wake after %u s", (unsigned int)sleep_seconds);
+		DLOG(DC_SYS, "wake %u", (unsigned int)sleep_seconds);
 		LEDC_Configuration();
 		RTC_Configuration();
 		BFTM1_Configuration();  // Re-configure BFTM1 to ensure epoch timer continues

@@ -24,8 +24,6 @@
 
 //void TK_Configure(void);
 // Function prototypes
-void led_command(HT_USART_TypeDef *thisUsart, int commandIndex, int num_args, char *args[]);
-void gsm_command(HT_USART_TypeDef *thisUsart, int commandIndex, int num_args, char *args[]);
 void my_fprintf(HT_USART_TypeDef *thisUsart, const char *format, ...);
 void my_fputs(const char *str, HT_USART_TypeDef *usart);
 
@@ -37,21 +35,6 @@ int (*cliAbortableFunctionPtr)(uint8_t step, uint32_t cafTicks) = NULL; // this 
 //static int cafArg0 = 0; // these are the args passed to the backgraound functions
 
 //static bool rtcDisplayEnable = false;
-// Option structure
-typedef struct {
-    const char *optionLong;
-    // cppcheck-suppress unusedStructMember ; help text kept in the command table
-    const char *description;
-		const char optionShort;
-} option_t;
-
-// Command structure
-typedef struct {
-    const char *name;
-	  const char *description;
-    void (*function)(HT_USART_TypeDef *thisUsart, int commandIndex, int num_args, char *args[]);
-    option_t options[MAX_ARGS];
-} command_t;
 
 
 static uint8_t cli_has_run = 0;
@@ -68,7 +51,7 @@ static void debugGsmTap(const char *text, u8 dir) {
 
 static const char *stateName(int s) {
 	static const char *const n[] = {"ONOFF", "IDLE", "COOKING", "ERROR", "FACTORY", "LOCK", "SYNC",
-	                                "PAYGO", "TIMER", "COUNTDOWN"};
+	                                "TIMER", "COUNTDOWN"};
 	return (s >= 0 && s < (int)(sizeof(n) / sizeof(n[0]))) ? n[s] : "?";
 }
 
@@ -103,147 +86,6 @@ void debugModeSet(bool enable) {
 	}
 }
 
-// Command tablec
-command_t command_table[] = {
-		{ "led", "Manipulate LEDs and 7 Seg Display",		led_command, 		{
-					{"red","-r<0..15> <-0|-1> red led -0 off -1 on",'r'},
-					{"7seg","-s<[0..9][.][0..9][.|:][0..9][.][0..9][.]> Display number on 7 segment display",'s'},
-					{"off","[switch led on",'0'},
-					{"on","[switch led on",'1'},
-					{"rgb","-c<0|1> [[r|g|b]] set RGB led colour",'c'},
-					{"test","run led cycle test",'t'},
-					{"bright","[-b<0..64>] set brightness level",'b'},
-					{NULL, NULL, 0}		}},
-
-				{ "gsm", "Communicate with GSM",		gsm_command, 		{
-					{"power","-p<0|1>pulse the power pin. 0:2.5S to power off, 1:50mS to power on",'p'},
-					{"status","read the status",'s'},
-					{"bridge","bridge UART to CLI",'b'},
-					{"test","TEST FUNC",'t'},
-					{"cook","COOK FUNC",'c'},
-					{"erase","ERASE FUNC",'e'},
-					{NULL, NULL, 0}		}},
-
-			{ "cook", "Cooking session flash storage commands", NULL, 		{
-				{"max","-m  print max number of cooking sessions flash can store",'m'},
-				{"num","-n  print current cooking session count stored in EEPROM",'n'},
-				{"print","-p  print cooking blocks and confirm erase",'p'},
-				{"dummy","-d <N>  write N realistic dummy cooking sessions to flash",'d'},
-				{NULL, NULL, 0}		}} ,
-};
-
-char* skipWhitespace (char* p) {
-		//functionStatus = 86;
-		while (*p) {
-			if (!isspace(*p)) return p; 
-			p++;
-		}
-		return p;		
-}
-
-//**********************************************************************************//
-// string parsing code here
-//**********************************************************************************//
-char* __asciiToBinary(int base, char* str, int* x) {
-		//functionStatus = 87;
-	int tempValue;
-	char c;
-	
-	tempValue = 0;
-
-	while (1) {
-		c=*str;
-		c=toupper(c);
-		if (isdigit(c)) {
-			tempValue*=base;
-			tempValue += (c-'0');
-		}
-		else if ((base==16) && ((c>='A') && (c <= 'F')))  {
-			tempValue*=base;
-			tempValue += (c-'A'+10);
-		}
-		else {
-			break;
-		}
-		str++;
-	}
-	*x = tempValue;
-	return (str);
-
-}
-
-//**********************************************************************************//
-// RGBasciiToBinary is used only to parse RGB led segment 
-//**********************************************************************************//
-char* RGBasciiToBinary(char* numericStr, int* value) {
-		//functionStatus = 88;
-	// valid formats nnnn decimal number, 0xnnnn hexdecimal number
-	int base=10;
-	int len;
-	char* p;
-		
-	len=strlen(numericStr);
-	base=10;
-	if (!len) return numericStr;
-	//determine base (decimal or hex)
-	if (len > 2){ // room for 0xn so for 0x 
-		if ((numericStr[0] == '0') &&((numericStr[1] == 'x') || (numericStr[1] == 'X'))) {
-			base = 16; //its hex
-			numericStr += 2;
-		}
-	}
-	p = __asciiToBinary(base, numericStr, value);
-	return p;
-}
-
-//**********************************************************************************//
-// below implementation of ascii2binary causing LED to run from 0-9 but 
-// cannot run RGB, 7seg displays, red led 10-15 implementation to be checked
-//**********************************************************************************//
-char* asciiToBinary(char* numericStr, int* value) {
-		//functionStatus = 89;
-	// valid formats nnnn decimal number, 0xnnnn hexdecimal number
-	int base=10;
-	int tempValue = 0;
-	int len;
-	char* p;
-	char c;
-		
-	len=strlen(numericStr);
-	if (!len) return NULL;
-	//determine base (decimal or hex)
-	if (len <= 3){ // no room for 0xn so must be decimal
-		while (len--) {
-			tempValue *= 10;
-			if (isdigit(*numericStr)) tempValue += (*numericStr) - '0';
-			numericStr++;	
-		}
-		*value = tempValue;
-		return numericStr;
-	}
-	else { // test for 0x 
-		if ((numericStr[0] == '0') && ((numericStr[1] == 'x') || (numericStr[1] == 'X'))) {
-			base = 16; //its hex
-			p=numericStr + 2;
-		}
-		else { //we will assume it is decimal
-			p = numericStr;
-		}
-	}
-	*value = 0; /* callers pass uninitialised ints */
-	while (*p) {
-		*value *= base;
-		c = toupper(*p++);
-		if (isdigit(c)) {
-			*value += (c - '0');
-		}
-		else if ((((c >= 'A') && (c <= 'F'))) && (base == 16)) {
-			*value += (c-'A' + 10);
-		}			
-		else return p; 
-	}
-	return NULL;
-}
 
 int my_getchar (HT_USART_TypeDef *usart){
 		//functionStatus = 90;
@@ -298,361 +140,6 @@ void my_putchar (HT_USART_TypeDef *usart, unsigned char c){
 	}
 }	
 
-bool isValidShortOption (int commandIndex, char shortOption) {
-		//functionStatus = 92;
-	command_t* command = command_table + commandIndex;
-	int i;
-	
-	for (i=0; i < MAX_ARGS; i++) {
-		if (command->options[i].optionShort == shortOption) {
-			return true;
-		}
-	}
-	return false;
-}
-// Function to set unset gpio bits
-void gpio_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, char *args[]) {
-		//functionStatus = 93;
-	HT_GPIO_TypeDef* portBase = NULL;
-  char* p;
-
-	int pin = -1;
-	FlagStatus setOrReset;
-	int value;
-	char shortOption;
-	bool output = false;
-	bool isInput = false;
-	char port;
-	
-  for (int i = 1; i < num_args; i++) {
-		p = args[i];
-		if (*p == '-') {
-			if (*(p+1) == '-') { // check for long option
-				my_fprintf(thisUsart, "Long option %s\n", p+2);
-			}
-			else { //short option
-				shortOption = *(p+1);
-				//find if short option is valid
-				if (isValidShortOption(commandIndex, shortOption)) {
-					my_fprintf(thisUsart, "\nUsing port %c\n", *(p+2));
-					switch (shortOption) {
-						case 'p':
-								if (!*(p+2)) { //no value supplied
-								  my_fprintf(thisUsart, "ERROR: no ouput value specified for option -o\n");
-									return;
-							  }
-
-							port = *(p+2);
-							switch (*(p+2)){
-								case 'A':
-									portBase = (HT_GPIO_TypeDef*) HT_GPIOA_BASE;
-								break;
-								case 'B':
-									portBase = (HT_GPIO_TypeDef*) HT_GPIOB_BASE;
-								break;
-
-								case 'C':
-									portBase = (HT_GPIO_TypeDef*) HT_GPIOC_BASE;
-								break;
-								case 'D':
-									portBase = (HT_GPIO_TypeDef*) HT_GPIOD_BASE;
-								break;							}
-							break;
-						case 'o': //-o<value>
-							output=true;
-							if (!*(p+2)) { //no value supplied
-								my_fprintf(thisUsart, "ERROR: no ouput value specified for option -o\n");
-								return;
-							}
-							asciiToBinary(p+2, &value);
-							break;
-						case 'i':
-							isInput=true;
-							break;
-						case 'b': //syntax -b[0xbit][=[0x]nnnn]
-							value=0;
-							p = skipWhitespace(p+2);
-							p=asciiToBinary(p, &pin);
-							if ((p = skipWhitespace(p)) != NULL ) {
-								if (*p != '=') {// read the bit
-									isInput=true;
-								}
-								else {// get set or reset 
-									if (*(p+1) == '1') {
-										output=true;
-										value=1;
-										setOrReset = SET;
-									}
-									else if (*(p+1) == '0') {
-										output=true;
-										value=1;
-										setOrReset = RESET;
-									}
-									else { //syntax error
-									}
-								}
-							}
-							break;
-						
-					}
-				}
-				else {// invalid short option
-					my_fprintf(thisUsart, "ERROR: Invalid short option -%c\n", shortOption);
-					return;
-				}
-			}
-			if (portBase == NULL) {
-				my_fprintf(thisUsart, "Unspecified or invalid gpio port\n");
-			}
-		}
-  }
-	if (output) {
-		if (pin == -1) {
-			portBase->DOUTR = (unsigned int) value;
-		  my_fprintf(thisUsart, "wrote %d to port %c \n", value, port);
-		}
-		else { //output value to single port bit
-			if (value) {
-				GPIO_WriteOutBits(portBase, 1<<pin, setOrReset);
-				my_fprintf(thisUsart, "\nSET bit %d of gpio port %c\n", pin, port);
-			}
-		}
-	}
-	if (isInput) {
-		if (pin == -1) {
-			my_fprintf (thisUsart, "\n port %c = output bits 0x%x input bits 0x%x\n",port, portBase->DOUTR, portBase->DINR);
-		}
-		else {
-				char* inOutStr;
-				//read the bit
-				if ((portBase->DIRCR & (1<<pin)) != 0) { //It is an output pin
-					inOutStr = "OUT";
-					setOrReset=GPIO_ReadOutBit(portBase, 1<<pin);
-				}
-				else { // It is an input pin
-					inOutStr = "IN";
-					setOrReset=GPIO_ReadInBit(portBase, 1<<pin);
-				}
-				my_fprintf(thisUsart, "\nport %c %sPUT bit %d is %s\n", port, inOutStr, pin, setOrReset==SET?"SET":"RESET");			
-		}
-	}
-  my_fprintf(thisUsart, "!\n");
-}
-
-
-void led_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, char *args[]) {
-		//functionStatus = 94;
-  char* p;
-
-	int8_t redLED = -1;
-	//bool rgbLED;
-	int8_t rgbLED = -1;
-	int sevenSegValue;
-	int pin = -1;
-	int value;
-	char shortOption;
-	bool red = false;
-	bool green = false;
-	bool blue = false;
-	int on_off = 0; // 0: not speficied 1: switch off 2: switch on
-	
-  for (int i = 1; i < num_args; i++) {
-		p = args[i];
-		if (*p == '-') {
-			if (*(p+1) == '-') { // check for long option
-				my_fprintf(thisUsart, "Long option %s\n", p+2);
-			}
-			else { //short option
-				shortOption = *(p+1);
-				//find if short option is valid
-				if (isValidShortOption(commandIndex, shortOption)) {
-					switch (shortOption) {
-						case 'r': //red led specifified
-								if (!*(p+2)) { //no value supplied
-								  my_fprintf(thisUsart, "ERROR: no red led value specified for option -r\n");
-									return;
-							  }
-					      asciiToBinary(p+2, &value);
-								redLED = (uint8_t) value;
-							break;
-						case 'c': //set RGB
-								if (!*(p+2)) { //no value supplied
-								  my_fprintf(thisUsart, "ERROR: no RGB led number specified for option -c\n");
-									return;
-							  }
-					      RGBasciiToBinary(p+2, &value);
-								rgbLED = (uint8_t) value;
-							break;
-						case 's':
-							RGBasciiToBinary(p+2, &sevenSegValue);
-							//writeSevenSegInt((uint16_t) sevenSegValue);
-						
-							writeSevenSegInt(8888); //for test and debug 
-						  
-							break;
-						case '0': //-0 OFF
-							on_off = 1;
-							break;
-						case '1': //-1 ON
-							on_off = 2;
-							break;
-						case 'b': //syntax -b[0xbit][=[0x]nnnn]
-							p = skipWhitespace(p);
-							p=asciiToBinary(p, &pin);
-							if ((p = skipWhitespace(p)) != NULL ) {
-								if (*p != '=') {// syntax error
-									
-								}
-								else {// get set or reset 
-								}
-							}
-							break;
-					}
-				}
-				else {// invalid short option
-					my_fprintf(thisUsart, "ERROR: Invalid short option -%c\n", shortOption);
-					return;
-				}
-			}
-		}
-  }
-	if (redLED != -1) {
-		if ((redLED >= 0) && (redLED < 16)){
-			if (on_off == 1) {
-				 LEDC_redLED(redLED, false);
-			}
-			else if (on_off == 2){
-				 LEDC_redLED (redLED, true);
-			}
-			else {
-				my_fprintf(thisUsart, "ERROR: must specify -0 (off) or -1 (on) for -r option\n");
-			}
-		}
-		else {
-				my_fprintf(thisUsart, "ERROR: Invalid LED number for -r option\n");			
-		}
-	}
-	
-	if (rgbLED >= 0){
-		// no code to turn off RGB LEDs?
-		if (rgbLED > 1) {
-			my_fprintf(thisUsart, "ERROR: Invalid RGB LED  for -c option, use 0 or 1\n");
-		}
-		else {
-			p = skipWhitespace(p+=3);
-			while (*p) {
-				if (toupper(*p) == 'R') red = true;
-				else if (toupper(*p) == 'G') green = true;
-				else if (toupper(*p) == 'B') blue = true;
-				else break;
-				p++;
-			}
-			LEDC_rgbLED (rgbLED, red, green, blue);
-	 }
-	}
-  my_fprintf(thisUsart, "!\n");
-}
-
-
-//GSM command
-void gsm_command(HT_USART_TypeDef *thisUsart,int commandIndex, int num_args, char *args[]) {
-		//functionStatus = 95;
-  char* p;
-
-	char shortOption;
-	
-  for (int i = 1; i < num_args; i++) {
-		p = args[i];
-		if (*p == '-') {
-			if (*(p+1) == '-') { // check for long option
-				my_fprintf(thisUsart, "Long option %s\n", p+2);
-			}
-			else { //short option
-				shortOption = *(p+1);
-				//find if short option is valid
-				if (isValidShortOption(commandIndex, shortOption)) {
-					switch (shortOption) {
-						case 'p': //strope the power pin
-						{
-							p= skipWhitespace(p+2);
-							if (*p == '0') { //2.5 Second pulse 								
-							GSMpoweron(2500);
-							}
-							else if (*p == '1') { //50 milliSecond pulse 								
-							GSMpoweron(50);
-							}
-							else {
-								my_fprintf(thisUsart, "ERROR: -p option specify 0 or 1\n");
-							}
-						}
-							break;
-						case 's': // read the GSM status
-
-								my_fprintf(thisUsart, "GSM powered %s\n", isGSMpoweredUp()? "UP":"DOWN");
-
-							break;
-						
-						case 'b': //enable UART to UART bridge
-//							if (isGSMpoweredUp()) {
-//								isGSMbridge = true;
-//							}
-//							else {
-//									my_fprintf(thisUsart, "ERROR: Can not enable GSM bridge when GSM not powered up\n");
-//							}
-							{
-							p= skipWhitespace(p+2);
-							if (*p == '0') { 								
-							isGSMbridge = false;
-							}
-							else if (*p == '1') {						
-							isGSMbridge = true;
-							}
-							else {
-								my_fprintf(thisUsart, "ERROR: -b option specify 0 or 1\n");
-							}
-						}
-							break;
-						case 't': //enable UART to UART bridge
-							printf("%u\n",(unsigned int)Emulated_EEPROM_Read_Serial_ID());
-							//printf("time: %ld\n", getEpochTime());
-
-							//printCookingSessionsFromEEPROM();
-							break;
-						case 'c': //enable UART to UART bridge
-							break;
-						case 'e':
-							Emulated_EEPROM_Erase_All_Cook_Sessions();
-//							printf("ncook eeprom: %d\n",Emulated_EEPROM_Read_Cooking_Session_Num());
-							break;
-					}
-				}
-				else {// invalid short option
-					my_fprintf(thisUsart, "ERROR: Invalid short option -%c\n", shortOption);
-					return;
-				}
-			}
-		}
-  }
-  my_fprintf(thisUsart, "!\n");
-}
-
-
-int getNextLongOption (int commandIndex, char** args, int num_args, int* lastOptionIndex) {
-		//functionStatus = 97;
-	    // handle any options
-		command_t *command = command_table+commandIndex;
-    for (int i = 1; i < num_args; i++) {
-        if (args[i][0] == '-') {
-            // options are space delimited. options can be -s [value] --long[value]
-            for (int j = 0;  ; j++) {
-                if ((strcmp(args[i], command->options[j].optionLong) == 0) || (command->options[j].optionShort != 0)) {
-                    break;
-                }
-            }
-        }
-    }
-	return -1;
-}	
 // Function to execute the command
 
 void my_fputs(const char *str, HT_USART_TypeDef *usart) {
@@ -1099,31 +586,31 @@ static void printCookingBlocks(HT_USART_TypeDef *thisUsart) {
 		sessionCount = 0;
 	}
 	if (blockSize <= 0) {
-		my_fprintf(thisUsart, "\nERROR: invalid cooking block size\n");
+		my_fprintf(thisUsart, "\nERROR: block size\n");
 		return;
 	}
 
 	blockCount = (sessionCount == 0) ? 0 : (sessionCount + blockSize - 1) / blockSize;
-	my_fprintf(thisUsart, "\nNumber of cooking blocks : %d\nCooking Blocks :\n", blockCount);
+	my_fprintf(thisUsart, "\nblocks %d\n", blockCount);
 
 	for (block = 0; block < blockCount; block++) {
 		int offset = block * blockSize;
 		int chunkSize = sessionCount - offset;
 		int written;
 		int i;
-		char buf[1024];
+		char *buf = g_cook_json_buf;
 
 		if (chunkSize > blockSize) {
 			chunkSize = blockSize;
 		}
 
-		written = snprintf(buf, sizeof(buf),
+		written = snprintf(buf, 1024,
 			"{\"devID\":{\"sn\":\"%u\",\"FW\":\"%s\"},\"ts\":%lu,\"Cook\":[",
 			Emulated_EEPROM_Read_Serial_ID(),
 			globalPayload.devID.FW ? globalPayload.devID.FW : "",
 			(unsigned long)getEpochTimeRTC());
-		if (written <= 0 || written >= (int)sizeof(buf)) {
-			my_fprintf(thisUsart, "\nERROR: cooking block is too large to print\n");
+		if (written <= 0 || written >= 1024) {
+			my_fprintf(thisUsart, "\nERROR: block too large\n");
 			return;
 		}
 
@@ -1135,7 +622,7 @@ static void printCookingBlocks(HT_USART_TypeDef *thisUsart) {
 			uint16_t lvl = (session.pwr <= 10U) ? session.pwr : 0U;
 			float pwrC = ((float)duration * POWER_LEVEL[plateIndex][lvl]) / 3600.0f;
 			double pg = ((double)session.Ag * (double)session.Vg * (double)duration) / 3600.0;
-			int remaining = (int)sizeof(buf) - written;
+			int remaining = 1024 - written;
 			int n;
 
 			if (pwrC > ((eCooker.numberOfPlates == SINGLE_STOVE) ? 3200.0f : 3300.0f)) {
@@ -1151,14 +638,14 @@ static void printCookingBlocks(HT_USART_TypeDef *thisUsart) {
 				pg,
 				(i < chunkSize - 1) ? "," : "");
 			if (n <= 0 || n >= remaining) {
-				my_fprintf(thisUsart, "\nERROR: cooking block is too large to print\n");
+				my_fprintf(thisUsart, "\nERROR: block too large\n");
 				return;
 			}
 			written += n;
 		}
 
-		if (written + 2 >= (int)sizeof(buf)) {
-			my_fprintf(thisUsart, "\nERROR: cooking block is too large to print\n");
+		if (written + 2 >= 1024) {
+			my_fprintf(thisUsart, "\nERROR: block too large\n");
 			return;
 		}
 		buf[written++] = ']';
@@ -1187,18 +674,6 @@ int cli(HT_USART_TypeDef *thisUsart) {
 
     // 2. Process CLI input
     while ((c = my_getchar(thisUsart)) != EOF) {
-        // Handle GSM bridge mode
-        if (isGSMbridge) {
-            uint8_t ch = (uint8_t)(c & 0xFF);
-            UART0_SEND_DATA((const char *)&ch, sizeof(ch)); // Send to GSM
-            
-            if (c == 0x03) { // CTRL-C to exit bridge mode
-                isGSMbridge = false;
-                my_fprintf(thisUsart, "\nGSM bridge deactivated\n>");
-            }
-            continue;
-        }
-
         // Normal CLI processing
         if (c == 0x03) { // CTRL-C
             if (cliAbortableFunctionPtr) {
@@ -1215,7 +690,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
                     // Additional check: ensure args pointer is valid if num_args > 0
                     if (lastCommand.num_args > 0 && lastCommand.args == NULL) {
                         lastCommand.function = NULL;
-                        my_fprintf(thisUsart, "\nInvalid args pointer detected\n>");
+                        my_fprintf(thisUsart, "\nERROR: args ptr\n>");
                     } else {
                         lastCommand.function(thisUsart, lastCommand.commandIndex, 
                                            lastCommand.num_args, lastCommand.args);
@@ -1224,7 +699,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
                 } else {
                     /* Invalid function pointer - clear it */
                     lastCommand.function = NULL;
-                    my_fprintf(thisUsart, "\nInvalid function pointer detected\n>");
+                    my_fprintf(thisUsart, "\nERROR: fn ptr\n>");
                 }
             }
         }
@@ -1245,21 +720,13 @@ int cli(HT_USART_TypeDef *thisUsart) {
                             freeCookSessions();
                             my_fprintf(thisUsart, "\nAll cooking sessions erased");
                         } else {
-                            my_fprintf(thisUsart, "\nERROR: failed to erase cooking sessions");
+                            my_fprintf(thisUsart, "\nERROR: erase failed");
                         }
                         cookEraseConfirmationPending = false;
                     } else if (strcmp(input, "n") == 0) {
                         cookEraseConfirmationPending = false;
-                        my_fprintf(thisUsart, "\nCooking data was not erased");
+                        my_fprintf(thisUsart, "\nnot erased");
                     }
-                }
-                else if (strcmp(input, "gsm -b 1") == 0) {
-                    isGSMbridge = true;
-                    my_fprintf(thisUsart, "\nGSM bridge activated\n>");
-                }
-                else if (strcmp(input, "gsm -b 0") == 0) {
-                    isGSMbridge = false;
-                    my_fprintf(thisUsart, "\nGSM bridge deactivated\n>");
                 }
 								else if (strncmp(input, "dbg", 3) == 0 && (input[3] == '\0' || input[3] == ' ')) {
 									/* 1.1.4 debug mode: "dbg -1" on, "dbg -0" off, "dbg" shows the state. */
@@ -1272,7 +739,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									} else if (input[3] == '\0') {
 										my_fprintf(thisUsart, g_debug_mode ? "\nDBG ON\n" : "\nDBG OFF\n");
 									} else {
-										my_fprintf(thisUsart, "\nERROR: use dbg -1 or dbg -0\n");
+										my_fprintf(thisUsart, "\nERROR: dbg -1/-0\n");
 									}
 								}
 								else if (strcmp(input, "meta -s") == 0){
@@ -1283,38 +750,6 @@ int cli(HT_USART_TypeDef *thisUsart) {
 								}
 								else if (strcmp(input, "meta -g") == 0){
 									my_fprintf(thisUsart, "\n%s\n",globalPayload.devID.loc);
-								}
-								else if (strScan(input, "led -r%d %d", &idx, &on) == 2) {
-										LEDC_redLED(idx, (bool)on);
-								}
-								
-								else if (strScan(input, "led -s%d", &on) == 1){
-									switch(on){
-										case 0:
-											clearSevenSegDisplay();
-											break;
-										case 1:
-											writeSevenSegInt(8888);
-											break;
-									}										
-								}
-								
-								else if (strScan(input, "led -c%d %c", &idx, &col) == 2){
-									switch(col){
-										case 'r':
-											LEDC_rgbLED(idx, true, false, false);
-											break;
-										case 'g':
-											LEDC_rgbLED(idx, false, true, false);
-											break;
-										case 'b':
-											LEDC_rgbLED(idx, false, false, true);
-											break;
-										default:
-											LEDC_rgbLED(idx, false, false, false);
-											break;
-									}
-										
 								}
 								else if (strcmp(input, "cook -m") == 0) {
 									my_fprintf(thisUsart, "\nMax cooking sessions flash can store: %d\n", COOK_SESSION_MAX_COUNT);
@@ -1335,7 +770,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 									int32_t folded = 0;
 									int32_t i_d;
 									if (num_d <= 0) {
-										my_fprintf(thisUsart, "\nERROR: count must be > 0\n");
+										my_fprintf(thisUsart, "\nERROR: count\n");
 									} else {
 										uint32_t seed = getEpochTimeRTC();
 										/* 1.1.4 fix: the record holds the power LEVEL (index into POWER_LEVEL), not watts */
@@ -1367,7 +802,7 @@ int cli(HT_USART_TypeDef *thisUsart) {
 												idx_d++;
 												written++;
 											} else {
-												my_fprintf(thisUsart, "\nERROR: write failed at index %d\n", idx_d);
+												my_fprintf(thisUsart, "\nERROR: write %d\n", idx_d);
 												break;
 											}
 										}
@@ -1407,12 +842,12 @@ int cli(HT_USART_TypeDef *thisUsart) {
             l = (*cliAbortableFunctionPtr)(cafStep, cafTicks++);
             if (l < 0) {
                 cliAbortableFunctionPtr = NULL;
-                my_fprintf(thisUsart, "\nBackground operation completed\n>");
+                my_fprintf(thisUsart, "\ndone\n>");
             }
         } else {
             /* Invalid function pointer detected - clear it to prevent future hardfaults */
             cliAbortableFunctionPtr = NULL;
-            my_fprintf(thisUsart, "\nInvalid function pointer detected and cleared\n>");
+            my_fprintf(thisUsart, "\nERROR: fn ptr cleared\n>");
         }
     }
 

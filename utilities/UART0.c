@@ -2,6 +2,7 @@
 #include "string.h"
 #include <stdlib.h>
 #include <ctype.h>
+#include "ht32f5xxxx_wdt.h"
 
 //-----------------------------------------------------------------------------
 __ALIGN4 _UART0_STRUCT rxd_comm0;
@@ -392,6 +393,9 @@ bool sendToGSMAndPrintResponse(HT_USART_TypeDef *thisUsart, const char* data, co
     }
     delay(); 
     while (timeout--) {
+        if ((timeout & 0x3FF) == 0 && (HT_CKCU->APBCCR1 & (1 << 4))) {
+            WDT_Restart();
+        }
         gsmChar = UART0_getchar(); 
         if (gsmChar != -1) {  
             if (bufferIndex < GSM_BUFFER_SIZE - 1) {

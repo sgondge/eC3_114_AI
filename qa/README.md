@@ -11,7 +11,9 @@ python -m fwqa watch           # re-run on every source change
 ```
 
 Needs Python >= 3.11 and `pytest`. Everything else is optional and auto-detected: a host C compiler (gcc / clang / `zig cc`; `pip install ziglang`
-into `qa/.tools` works), cppcheck, clang-tidy, lcov, and Linux + gcc-multilib (+ qemu-user) for the host simulator in `sim/`.
+into `qa/.tools` works), CMake/CTest, cppcheck, clang-tidy, lcov, and Linux + gcc-multilib (+ qemu-user) for the host simulator in `sim/`.
+To install CMake (which includes CTest) locally for QA, run `python -m pip install --target .tools cmake` from this directory.
+The CTest backend also needs a configured CMake build tree containing `CTestTestfile.cmake`; no such build tree is currently configured.
 
 ## What a run does
 

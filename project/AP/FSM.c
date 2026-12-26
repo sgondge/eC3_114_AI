@@ -62,6 +62,9 @@ plate right = {0, false, 0, 0, {0,0,0,0}, false, false};
 
 CookingSession leftPanSession = { 'L', 0, 0, 0, false };
 CookingSession rightPanSession = { 'R', 0, 0, 0, false };
+static volatile uint8_t g_session_close_pending = 0;
+static volatile uint8_t g_enter_cooking_pending = 0;
+static unsigned long error_state_since = 0;
 
 volatile CookingTimeMonitor cookingTimeMonitor = {0U, 0U};
 
@@ -161,12 +164,12 @@ void closeSession(CookingSession* session) {
             session->offTime = session_time_now(on_is_epoch);
         }
         if ((session->offTime - session->onTime) <= 5U) {
-            DLOG(DC_COOK, "%c end after %u s, too short, not stored", session->pan,
+            DLOG(DC_COOK, "end %c %u", session->pan,
                  (unsigned int)(session->offTime - session->onTime));
         }
         if ((session->offTime - session->onTime) > 5U) {
             if ((session->offTime - session->onTime) > 7200U) {
-                DLOGW(DC_COOK, "%c session over 2 h, onT clipped", session->pan);
+                DLOGW(DC_COOK, "over %c", session->pan);
                 session->onTime = session->offTime - 7200U;
             }
             cook_done = true;
@@ -192,7 +195,7 @@ void closeSession(CookingSession* session) {
                         globalPayload.stat.Ag,
                         globalPayload.stat.Vg
                     ) != SUCCESS) {
-                        DLOGE(DC_COOK, "store #%d %c failed (flash write)", (int)sess_count, session->pan);
+                        DLOGE(DC_COOK, "store %d %c", (int)sess_count, session->pan);
                     } else {
                         DLOG(DC_COOK, "stored #%d %c %lu-%lu lvl %u (%u s) Ag=%d mA Vg=%d V", (int)sess_count,
                              session->pan, (unsigned long)session->onTime, (unsigned long)session->offTime,
@@ -217,7 +220,7 @@ void startSession(CookingSession* session, uint16_t newPower) {
     session->power = newPower;
     session->active = true;
     session->offTime = 0U;
-    DLOG(DC_COOK, "%c start lvl %u onT=%lu%s", session->pan, (unsigned int)newPower,
+    DLOG(DC_COOK, "start %c %u %lu %s", session->pan, (unsigned int)newPower,
          (unsigned long)session->onTime, __init_sync_time__ ? "" : " (no epoch)");
     updateCookingTimeMonitor();
 		pg_avg_reset();
@@ -420,7 +423,7 @@ void enterState(State newState) {
     lastEvent = EVENT_INVALID;
     __set_PRIMASK(primask);
     if (previousState != newState) {
-        DLOG(DC_FSM, "state %s -> %s", fsmStateName((int)previousState), fsmStateName((int)newState));
+        DLOG(DC_FSM, "state %s %s", fsmStateName((int)previousState), fsmStateName((int)newState));
     }
 
     /* Wake touch controller as soon as we leave OFF state so keys are accepted sooner */
@@ -444,6 +447,34 @@ void enterState(State newState) {
         TouchFunction_ResetFactoryRPanHold();
         factoryConnHold();
     }
+
+    if (newState == STATE_ERROR) {
+        error_state_since = device_time;
+    }
+}
+
+void sessionCloseService(void) {
+    uint8_t pending;
+    uint8_t enter_cooking;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    pending = g_session_close_pending;
+    g_session_close_pending = 0;
+    enter_cooking = g_enter_cooking_pending;
+    g_enter_cooking_pending = 0;
+    __set_PRIMASK(primask);
+    if (pending & 1u) {
+        closeSession(&leftPanSession);
+    }
+    if (pending & 2u) {
+        closeSession(&rightPanSession);
+    }
+    if (enter_cooking && currentState != STATE_LOCK) {
+        enterState(STATE_COOKING);
+    }
+    if (currentState == STATE_ERROR && (device_time - error_state_since) >= 30u) {
+        enterState(STATE_ONOFF);
+    }
 }
 
 void handleEvent(Event event) {
@@ -454,9 +485,9 @@ void handleEvent(Event event) {
         case STATE_COOKING:
             stateCookingHandler(event);
             break;
-//        case STATE_ERROR:
-//            stateErrorHandler(event);
-//            break;
+        case STATE_ERROR:
+            stateErrorHandler(event);
+            break;
         case STATE_ONOFF:
             stateOnOffHandler(event);
             break;
@@ -468,9 +499,6 @@ void handleEvent(Event event) {
             break;
         case STATE_SYNC:
             stateSyncHandler(event);
-            break;
-        case STATE_PAYGO:
-            statePayGoHandler(event);
             break;
 				case STATE_TIMER:
 						stateTimerHandler(event);
@@ -664,7 +692,7 @@ void enforce_max_power_cap_from_lb(void) {
 void stateCookingHandler(Event event) {
     // --- Enforce current cap on entry (in case lb lowered it recently) ---
 		if (g_params.lb_cap_until_epoch && device_time >= g_params.lb_cap_until_epoch) {
-    DLOG(DC_FSM, "power cap expired, max %d", (int)DEFAULT_MAX_POWER_W);
+    DLOG(DC_FSM, "power %d", (int)DEFAULT_MAX_POWER_W);
     g_params.max_power_w = DEFAULT_MAX_POWER_W;
     g_params.lb_cap_until_epoch = 0;
 		}
@@ -1168,21 +1196,6 @@ void stateSyncHandler(Event event) {
 	}
 }
 
-void statePayGoHandler(Event event) {
-	    switch (event) {
-        case EVENT_PAYGO_KEY:
-						writePowerLevel(0,0);
-						handlePaygoLED(LED_OFF, 'r');
-            enterState(STATE_IDLE);
-            break;
-				case EVENT_ONOFF_KEY:
-						handlePaygoLED(LED_OFF, 'r');
-						enterState(STATE_IDLE);
-        default:
-            break;
-    }
-}
-
 void countdownTimeLeft(void) {
 		static uint32_t last_bftm0_ct = 0;
 		if (left.timer) {
@@ -1207,7 +1220,7 @@ void countdownTimeLeft(void) {
         }
 						
             if (left.mins == 0 && left.secs == 0) {
-								printf("[SHUTOFF] Timer Expiration (LEFT): Stove shutoff triggered (timer expired, power was %d)\r\n", left.power);
+								printf("SHUTOFF L %d\r\n", left.power);
 								left.boost = false;
                 left.timer = false; 
                 buzz(4);
@@ -1272,7 +1285,7 @@ void countdownTimeLeftRTC(void) {
                 else
                     LEDC_setSingleRedLED(right.power);
 
-                enterState(STATE_COOKING);
+                g_enter_cooking_pending = 1u;
             }
         }
 
@@ -1293,7 +1306,7 @@ void countdownTimeLeftRTC(void) {
             I2C_Tx_Data[3] = (CRC_16_value >> 8) & 0xFF;
             I2C_Tx_Data[4] = CRC_16_value & 0xFF;
 
-            closeSession(&leftPanSession);
+            g_session_close_pending |= 1u;
             writePowerLevel(left.power, right.power);
 
             for (int i = 0; i < 4; i++) left.timerDigits[i] = 0;
@@ -1309,7 +1322,7 @@ void countdownTimeLeftRTC(void) {
 
             deviceInteractionIdle();
             if (currentState != STATE_LOCK)
-                enterState(STATE_COOKING);
+                g_enter_cooking_pending = 1u;
         }
     }
 }
@@ -1339,7 +1352,7 @@ void countdownTimeRight(void) {
         }
 				
             if (right.mins == 0 && right.secs == 0) {
-								printf("[SHUTOFF] Timer Expiration (RIGHT): Stove shutoff triggered (timer expired, power was %d)\r\n", right.power);
+								printf("SHUTOFF R %d\r\n", right.power);
 								right.boost = false;
                 right.timer = false; 
                 buzz(4);
@@ -1408,7 +1421,7 @@ void countdownTimeRightRTC(void) {
                 else
                     LEDC_setSingleRedLED(right.power);
 
-                enterState(STATE_COOKING);
+                g_enter_cooking_pending = 1u;
             }
         }
 
@@ -1430,7 +1443,7 @@ void countdownTimeRightRTC(void) {
             I2C1_Tx_Data[3] = (CRC_16_value >> 8) & 0xFF;
             I2C1_Tx_Data[4] = CRC_16_value & 0xFF;
 
-            closeSession(&rightPanSession);
+            g_session_close_pending |= 2u;
             writePowerLevel(left.power, right.power);
 
             for (int i = 0; i < 4; i++) right.timerDigits[i] = 0;
@@ -1446,8 +1459,25 @@ void countdownTimeRightRTC(void) {
 
             deviceInteractionIdle();
             if (currentState != STATE_LOCK)
-                enterState(STATE_COOKING);
+                g_enter_cooking_pending = 1u;
         }
+    }
+}
+
+void stateErrorHandler(Event event) {
+    switch (event) {
+        case EVENT_ONOFF_KEY:
+            left.power = 0;
+            right.power = 0;
+            left.error = false;
+            right.error = false;
+            closeSession(&leftPanSession);
+            closeSession(&rightPanSession);
+            enterState(STATE_ONOFF);
+            EVENT_OFF_STATUS = true;
+            break;
+        default:
+            break;
     }
 }
 

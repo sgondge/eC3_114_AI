@@ -153,7 +153,7 @@ static int32_t agj_append(char pan, long onT, long offT, uint16_t pwr, float Ag,
         bool keep = (bool)(g_agg_valid && pan == AGJ_PAN_ERASE);
         CookSession cur = g_agg;
         if (cook_erase_page(AGJ_ADDR) != FLASH_COMPLETE) {
-            DLOGE(DC_COOK, "agg journal erase failed");
+            DLOGE(DC_COOK, "agg");
             return -1;
         }
         (void)FLASH_ProgramWordData(AGJ_ADDR, AGJ_MAGIC);
@@ -162,12 +162,12 @@ static int32_t agj_append(char pan, long onT, long offT, uint16_t pwr, float Ag,
             g_agj_next = 1;
             if (rec_write(AGJ_ENTRY_ADDR(0), COOK_AGG_PAN, cur.onT, cur.offT, cur.pwr, cur.Ag, cur.Vg) != SUCCESS) {
                 g_agg_valid = false;
-                DLOGE(DC_COOK, "agg lost in journal compaction (flash write)");
+                DLOGE(DC_COOK, "agg");
             }
         } else if (pan != COOK_AGG_PAN) {
             g_agg_valid = false;          /* tombstone into an empty journal: nothing to keep */
         }
-        DLOG(DC_COOK, "agg journal compacted");
+        DLOG(DC_COOK, "agg");
     }
     k = g_agj_next++;
     if (rec_write(AGJ_ENTRY_ADDR(k), pan, onT, offT, pwr, Ag, Vg) != SUCCESS) {
@@ -187,7 +187,7 @@ static void agj_load(void) {
     if (rw(AGJ_ADDR) != AGJ_MAGIC) {
         /* first boot after 1.1.3.1 / an older 1.1.4 build (session counter word) or after the bootloader erase */
         agj_format();
-        DLOGW(DC_COOK, "agg journal initialised");
+        DLOGW(DC_COOK, "agg");
         return;
     }
     for (k = 0; k < AGJ_ENTRIES; k++) {
@@ -210,7 +210,7 @@ static void agj_load(void) {
             uint32_t page = (uint32_t)rec_read(a).onT;
             if (page >= COOK_SESSION_BASE_ADDR && page < COOK_STORE_END && PAGE_OF(page) == page) {
                 (void)cook_erase_page(page);            /* nothing was written there after the 'E' entry */
-                DLOGW(DC_COOK, "erase of page %x repeated", (unsigned int)page);
+                DLOGW(DC_COOK, "erase %x", (unsigned int)page);
             }
             (void)FLASH_ProgramWordData(a, 0u);
         }
@@ -267,7 +267,7 @@ static void cook_scan(void) {
     g_cook_scanned = true;
     g_cook_full_logged = false;
     cook_count_sync();
-    DLOG(DC_COOK, "ring head %u live %u agg %u", (unsigned int)g_cook_head, (unsigned int)g_cook_live,
+    DLOG(DC_COOK, "ring %u %u %u", (unsigned int)g_cook_head, (unsigned int)g_cook_live,
          (unsigned int)(g_agg_valid ? (uint32_t)g_agg.offT : 0u));
 }
 
@@ -323,7 +323,7 @@ static uint32_t cook_erasable_page(uint32_t slot) {
 
 static void cook_erase_ahead(uint32_t page) {
     int32_t e = agj_append(AGJ_PAN_ERASE, (long)page, 0, 0, 0.0f, 0.0f);
-    DLOG(DC_COOK, "erase-ahead page %x (head %u)", (unsigned int)page, (unsigned int)g_cook_head);
+    DLOG(DC_COOK, "erase %x %u", (unsigned int)page, (unsigned int)g_cook_head);
     (void)cook_erase_page(page);
     if (e >= 0) {
         (void)FLASH_ProgramWordData(AGJ_ENTRY_ADDR((uint32_t)e), 0u);
@@ -357,7 +357,7 @@ static bool cook_retreat(bool *done) {
         return false;
     }
     g_cook_head = (uint16_t)COOK_NEXT(nl);
-    DLOG(DC_COOK, "ring head back from %u to %u", (unsigned int)h, (unsigned int)g_cook_head);
+    DLOG(DC_COOK, "ring %u %u", (unsigned int)h, (unsigned int)g_cook_head);
     return true;
 }
 
@@ -417,7 +417,7 @@ static bool cook_ensure_room(void) {
     }
     if (!g_cook_full_logged) {
         g_cook_full_logged = true;
-        DLOG(DC_COOK, "store full: head %u, live %u", (unsigned int)g_cook_head, (unsigned int)g_cook_live);
+        DLOG(DC_COOK, "store %u %u", (unsigned int)g_cook_head, (unsigned int)g_cook_live);
     }
     return false;
 }
@@ -465,7 +465,7 @@ ErrStatus Emulated_EEPROM_Write_Aggregate(long onT, long offT, uint16_t pwr, flo
     }
     k = agj_append(COOK_AGG_PAN, onT, offT, pwr, Ag, Vg);
     if (k < 0) {
-        DLOGE(DC_COOK, "agg write failed (flash)");
+        DLOGE(DC_COOK, "agg");
         return ERROR;
     }
     g_agg = rec_read(AGJ_ENTRY_ADDR((uint32_t)k));
@@ -482,12 +482,12 @@ ErrStatus Emulated_EEPROM_Delete_Aggregate(void) {
         return SUCCESS;
     }
     if (agj_append(AGJ_PAN_TOMB, 0, 0, 0, 0.0f, 0.0f) < 0) {
-        DLOGE(DC_COOK, "agg delete failed (flash)");
+        DLOGE(DC_COOK, "agg");
         return ERROR;
     }
     g_agg_valid = false;
     cook_count_sync();
-    DLOG(DC_COOK, "agg deleted");
+    DLOG(DC_COOK, "agg");
     return SUCCESS;
 }
 
@@ -522,7 +522,7 @@ ErrStatus Emulated_EEPROM_Write_Cook_Session(uint32_t session_index,
     g_cook_head = (uint16_t)COOK_NEXT(slot);
     if (rec_write(COOK_SLOT_ADDR(slot), pan, onT, offT, pwr, Ag, Vg) != SUCCESS) {
         (void)FLASH_ProgramWordData(COOK_SLOT_ADDR(slot), 0u);   /* retire the slot */
-        DLOGE(DC_COOK, "slot %u write failed", (unsigned int)slot);
+        DLOGE(DC_COOK, "slot %u", (unsigned int)slot);
         return ERROR;
     }
     g_cook_live++;
@@ -541,7 +541,7 @@ ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void) {
         }
         if (cook_erase_page(page) != FLASH_COMPLETE) {
             g_cook_scanned = false;
-            DLOGE(DC_COOK, "erase-all failed at page %x", (unsigned int)page);
+            DLOGE(DC_COOK, "erase %x", (unsigned int)page);
             return ERROR;
         }
     }
@@ -552,7 +552,7 @@ ErrStatus Emulated_EEPROM_Erase_All_Cook_Sessions(void) {
     g_cook_scanned = true;
     g_cook_full_logged = false;
     cook_count_sync();
-    DLOG(DC_COOK, "erase-all done");
+    DLOG(DC_COOK, "erase");
     return SUCCESS;
 }
 
@@ -567,7 +567,7 @@ ErrStatus Emulated_EEPROM_Delete_Cook_Sessions_Range(uint32_t start_index, uint3
     }
     total = (uint32_t)g_cook_live + (g_agg_valid ? 1u : 0u);
     if (count == 0u || start_index >= total) {
-        DLOGE(DC_COOK, "delete #%u+%u refused, %u stored", (unsigned int)start_index, (unsigned int)count,
+        DLOGE(DC_COOK, "del %u %u %u", (unsigned int)start_index, (unsigned int)count,
               (unsigned int)total);
         return ERROR;
     }
@@ -599,7 +599,7 @@ ErrStatus Emulated_EEPROM_Delete_Cook_Sessions_Range(uint32_t start_index, uint3
     }
     cook_count_sync();
     if (ret != SUCCESS) {
-        DLOGE(DC_COOK, "delete #%u..: flash write failed after %u", (unsigned int)start_index, (unsigned int)done);
+        DLOGE(DC_COOK, "delete %u %u", (unsigned int)start_index, (unsigned int)done);
     } else {
         DLOG(DC_COOK, "deleted #%u..#%u (%u), left %u", (unsigned int)start_index,
              (unsigned int)(end - 1U), (unsigned int)done,
@@ -751,9 +751,9 @@ static ErrStatus write_runtime_params(void);
 ErrStatus Emulated_EEPROM_Write_RuntimeParams(void) {
     ErrStatus r = write_runtime_params();
     if (r == SUCCESS) {
-        DLOG(DC_SYS, "params saved");
+        DLOG(DC_SYS, "params");
     } else {
-        DLOGE(DC_SYS, "params save failed (flash)");
+        DLOGE(DC_SYS, "params");
     }
     return r;
 }

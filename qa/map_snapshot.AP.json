@@ -1,17 +1,17 @@
 {
- "saved": "2026-12-24",
+ "saved": "2026-12-25",
  "metrics": [
   {
    "name": "flash.IAP.used_pct",
-   "value": 60.94,
+   "value": 61.26,
    "unit": "%",
    "limit": 98.0,
    "status": "ok",
-   "note": "IAP region at 0x0: 7488 of 12288 bytes used, 4800 free"
+   "note": "IAP region at 0x0: 7528 of 12288 bytes used, 4760 free"
   },
   {
    "name": "flash.IAP.free_bytes",
-   "value": 4800,
+   "value": 4760,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -19,31 +19,31 @@
   },
   {
    "name": "flash.AP.used_pct",
-   "value": 99.91,
+   "value": 89.14,
    "unit": "%",
    "limit": 98.0,
-   "status": "fail",
-   "note": "AP region at 0x3000: 89000 of 89084 bytes used, 84 free"
+   "status": "ok",
+   "note": "AP region at 0x3000: 79412 of 89084 bytes used, 9672 free"
   },
   {
    "name": "flash.AP.free_bytes",
-   "value": 84,
+   "value": 9672,
    "unit": "B",
    "limit": null,
-   "status": "fail",
+   "status": "ok",
    "note": ""
   },
   {
    "name": "ram.reserved_pct",
-   "value": 98.44,
+   "value": 95.51,
    "unit": "%",
    "limit": 99.5,
    "status": "warn",
-   "note": "16128 of 16384 bytes of SRAM are allocated (incl. 6144 B heap and 2560 B stack reservation)"
+   "note": "15648 of 16384 bytes of SRAM are allocated (incl. 5632 B heap and 2048 B stack reservation)"
   },
   {
    "name": "ram.static_bytes",
-   "value": 7424,
+   "value": 7968,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -51,7 +51,7 @@
   },
   {
    "name": "ram.heap_reserved",
-   "value": 6144,
+   "value": 5632,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -59,7 +59,7 @@
   },
   {
    "name": "ram.stack_reserved",
-   "value": 2560,
+   "value": 2048,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -67,15 +67,15 @@
   },
   {
    "name": "ram.unallocated_bytes",
-   "value": 256.0,
+   "value": 736.0,
    "unit": "B",
    "limit": null,
-   "status": "warn",
+   "status": "ok",
    "note": "SRAM not claimed by data, heap or stack"
   },
   {
    "name": "image.ro_bytes",
-   "value": 94852,
+   "value": 85788,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -83,7 +83,7 @@
   },
   {
    "name": "image.rw_bytes",
-   "value": 16128,
+   "value": 15648,
    "unit": "B",
    "limit": null,
    "status": "ok",
@@ -91,7 +91,7 @@
   },
   {
    "name": "image.rom_bytes",
-   "value": 95208,
+   "value": 85972,
    "unit": "B",
    "limit": null,
    "status": "ok",

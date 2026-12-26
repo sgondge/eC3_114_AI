@@ -73,7 +73,7 @@ static bool apply_options(const OptionSpec* specs, size_t n_specs,
         cJSON* v = json_get_opt(data, root, s->name);
         if (!v) {
             if (s->required) {
-                snprintf(err, err_sz, "missing required option '%s'", s->name);
+                snprintf(err, err_sz, "missing %s", s->name);
                 return false;
             }
             continue;
@@ -118,7 +118,7 @@ void fwStatusService(void) {
         g_fw_cid = (int)(g_params.fw_cid - 1U);       /* first boot after the reboot into the bootloader */
         if (rw(FW_PENDING_ADDRESS) == FW_PENDING_MAGIC) {
             /* application area never erased: the bootloader gave up (or the reboot did not reach it), old image */
-            DLOGE(DC_OTA, "fw cid %d: bootloader did not apply the update, old image running", g_fw_cid);
+            DLOGE(DC_OTA, "fw %d", g_fw_cid);
             fwStatusSet(FWST_IAP_FAIL);
         } else {
             fwStatusSet(FWST_UPDATED);
@@ -166,7 +166,7 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         if (json_get_bool(ub_node, &ub_val)) {
             parsed.usageBackup = ub_val;
         } else {
-            DLOGW(DC_OTA, "fw usageBackup not a bool, backup stays on");
+            DLOGW(DC_OTA, "fw");
         }
     }
 
@@ -191,10 +191,10 @@ static bool command_fw(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         size_t q = strcspn(parsed.data, "?");
         char shown[64];
         strlcpy0(shown, parsed.data, (q + 1U < sizeof(shown)) ? (q + 1U) : sizeof(shown));
-        DLOG(DC_OTA, "fw url %s%s xapi=%d usageBackup=%d, waiting for stove OFF", shown,
+        DLOG(DC_OTA, "fw %s %s %d %d", shown,
              parsed.data[q] ? "?<cut>" : "", parsed.xapi, (int)parsed.usageBackup);
     } else {
-        DLOGE(DC_OTA, "fw without URL");
+        DLOGE(DC_OTA, "fw");
     }
 
     g_fw_cid = cid;
@@ -210,15 +210,15 @@ typedef struct {
 } PUContext;
 
 static bool pu_apply_sendCookingSessions(cJSON* node, void* ctx, char* err, size_t err_sz) {
-    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendCookingSessions must be bool"); return false; }
+    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendCookingSessions bool"); return false; }
     g_params.send_cooking_sessions = v; ((PUContext*)ctx)->changes++; return true;
 }
 static bool pu_apply_sendErrors(cJSON* node, void* ctx, char* err, size_t err_sz) {
-    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendErrors must be bool"); return false; }
+    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendErrors bool"); return false; }
     g_params.send_error_payloads = v; ((PUContext*)ctx)->changes++; return true;
 }
 static bool pu_apply_sendMeta(cJSON* node, void* ctx, char* err, size_t err_sz) {
-    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendMeta must be bool"); return false; }
+    bool v; if (!json_get_bool(node, &v)) { snprintf(err, err_sz, "sendMeta bool"); return false; }
     g_params.send_meta_payloads = v; ((PUContext*)ctx)->changes++; return true;
 }
 bool keep_alive_changed = false;
@@ -226,10 +226,10 @@ bool persistent_flag_changed = false;
 
 static bool pu_apply_keepAlive(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "keepAlive must be int or string"); return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "keepAlive int"); return false; }
     /* 1.1.4: 10..1200, the range the connection really uses (AWS IoT allows at most 1200 s). Before, up to
      * 86400 was accepted and reported by rp while connect() silently used 1200. */
-    if (v < 10 || v > 1200)      { snprintf(err, err_sz, "keepAlive must be 10..1200");   return false; }
+    if (v < 10 || v > 1200)      { snprintf(err, err_sz, "keepAlive 10..1200");   return false; }
     ((PUContext*)ctx)->changes++;
     if (g_params.keep_alive_s != v) {
         g_params.keep_alive_s = v;
@@ -240,8 +240,8 @@ static bool pu_apply_keepAlive(cJSON* node, void* ctx, char* err, size_t err_sz)
 
 static bool pu_apply_numCookBlock(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "numCookBlock must be int or string"); return false; }
-    if (v < 1 || v > 10)   { snprintf(err, err_sz, "numCookBlock must be 1..10");   return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "numCookBlock int"); return false; }
+    if (v < 1 || v > 10)   { snprintf(err, err_sz, "numCookBlock 1..10");   return false; }
     g_params.num_cooking_blocks = v;   ((PUContext*)ctx)->changes++;
     return true;
 }
@@ -249,7 +249,7 @@ static bool pu_apply_numCookBlock(cJSON* node, void* ctx, char* err, size_t err_
 /* 1.1.4: MQTT QoS for telemetry publishes */
 static bool pu_apply_qos(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "qos must be int"); return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "qos int"); return false; }
     if (v < 0 || v > 2)          { snprintf(err, err_sz, "qos must be 0..2"); return false; }
     g_params.mqtt_qos = v;   ((PUContext*)ctx)->changes++;
     return true;
@@ -258,11 +258,11 @@ static bool pu_apply_qos(cJSON* node, void* ctx, char* err, size_t err_sz) {
 static bool pu_apply_persistentFlag(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
     if (!json_get_int(node, &v)) {
-        snprintf(err, err_sz, "persistent must be 0 or 1");
+        snprintf(err, err_sz, "persistent 0/1");
         return false;
     }
     if (v != 0 && v != 1) {
-        snprintf(err, err_sz, "persistent must be 0 or 1");
+        snprintf(err, err_sz, "persistent 0/1");
         return false;
     }
 
@@ -276,25 +276,25 @@ static bool pu_apply_persistentFlag(cJSON* node, void* ctx, char* err, size_t er
 
 static bool pu_apply_payloadMode(cJSON* node, void* ctx, char* err, size_t err_sz) {
     const char* s;
-    if (!json_get_str(node, &s)) { snprintf(err, err_sz, "payloadMode must be string"); return false; }
+    if (!json_get_str(node, &s)) { snprintf(err, err_sz, "payloadMode str"); return false; }
     if (!strcmp(s, "all"))        g_params.payload_mode = PAYLOAD_ALL;
     else if (!strcmp(s, "essential")) g_params.payload_mode = PAYLOAD_ESSENTIAL;
-    else { snprintf(err, err_sz, "payloadMode invalid"); return false; }
+    else { snprintf(err, err_sz, "payloadMode bad"); return false; }
     ((PUContext*)ctx)->changes++; return true;
 }
 static bool pu_apply_connStrategy(cJSON* node, void* ctx, char* err, size_t err_sz) {
     const char* s;
-    if (!json_get_str(node, &s)) { snprintf(err, err_sz, "connStrategy must be string"); return false; }
+    if (!json_get_str(node, &s)) { snprintf(err, err_sz, "connStrategy str"); return false; }
     if (!strcmp(s, "always_on"))  g_params.conn_strategy = CONN_ALWAYS_ON;
     else if (!strcmp(s, "on_demand")) g_params.conn_strategy = CONN_ON_DEMAND;
 		else if (!strcmp(s, "once")) g_params.conn_strategy = CONN_ONCE;
-    else { snprintf(err, err_sz, "connStrategy invalid"); return false; }
+    else { snprintf(err, err_sz, "connStrategy bad"); return false; }
     ((PUContext*)ctx)->changes++; return true;
 }
 
 static bool pu_apply_metaIntervalS(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "metaIntervalS must be int"); return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "metaIntervalS int"); return false; }
     if (v < 1 || v > 24*3600)    { snprintf(err, err_sz, "metaIntervalS 1..86400");   return false; }
     g_params.meta_payload_interval_s = v;
     ((PUContext*)ctx)->changes++; return true;
@@ -306,11 +306,11 @@ static bool pu_apply_metaFreqHz(cJSON* node, void* ctx, char* err, size_t err_sz
     } else if (cJSON_IsString(node) && node->valuestring) {
         hz = strtod(node->valuestring, NULL);   /* 1.1.4: was atof (same result) */
     } else {
-        snprintf(err, err_sz, "metaFreqHz must be number or string");
+        snprintf(err, err_sz, "metaFreqHz number");
         return false;
     }
     /* 1.1.4: at most 1 Hz. Above that the whole-second interval became 0 and meta was sent on every check. */
-    if (!(hz > 0.0 && hz <= 1.0)) { snprintf(err, err_sz, "metaFreqHz must be (0,1]"); return false; }
+    if (!(hz > 0.0 && hz <= 1.0)) { snprintf(err, err_sz, "metaFreqHz (0,1]"); return false; }
     double interval_s = (1.0 / hz) + 0.5;
     if (interval_s > (double)(24*3600)) interval_s = (double)(24*3600);   /* same limit as metaIntervalS */
     g_params.meta_payload_interval_s = (int)interval_s;
@@ -356,7 +356,7 @@ static bool command_pu(int cid, cJSON* root, cJSON* data, char* err, size_t err_
         keep_alive_changed = ka_before;
         persistent_flag_changed = pf_before;
     }
-    DLOG(DC_CMD, "pu now ka=%d ps=%d pm=%d cs=%d mpi=%d ncb=%d qos=%d send c/e/m=%d/%d/%d",
+    DLOG(DC_CMD, "pu %d %d %d %d %d %d %d %d/%d/%d",
          g_params.keep_alive_s, g_params.persistent_flag, (int)g_params.payload_mode,
          (int)g_params.conn_strategy, g_params.meta_payload_interval_s, g_params.num_cooking_blocks,
          g_params.mqtt_qos, (int)g_params.send_cooking_sessions, (int)g_params.send_error_payloads,
@@ -372,8 +372,8 @@ typedef struct { int new_max; int duration_s; bool has_duration; } LBContext;
 
 static bool lb_apply_durationS(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "durationS must be int/string"); return false; }
-    if (v < 0) { snprintf(err, err_sz, "durationS must be >= 0"); return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "durationS int"); return false; }
+    if (v < 0) { snprintf(err, err_sz, "durationS >= 0"); return false; }
     ((LBContext*)ctx)->duration_s = v;
     ((LBContext*)ctx)->has_duration = true;
     return true;
@@ -381,8 +381,8 @@ static bool lb_apply_durationS(cJSON* node, void* ctx, char* err, size_t err_sz)
 
 static bool lb_apply_maxPower(cJSON* node, void* ctx, char* err, size_t err_sz) {
     int v;
-    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "maxPower must be int/string"); return false; }
-    if (v < 0 || v > 10)         { snprintf(err, err_sz, "invalid maxPower (0-10)");   return false; }
+    if (!json_get_int(node, &v)) { snprintf(err, err_sz, "maxPower int"); return false; }
+    if (v < 0 || v > 10)         { snprintf(err, err_sz, "maxPower 0-10");   return false; }
     ((LBContext*)ctx)->new_max = v;
     return true;
 }
@@ -458,7 +458,7 @@ static bool command_lb(int cid, cJSON* root, cJSON* data, char* err, size_t err_
 // ---------- "so": shutoff ----------
 static bool command_so(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)root; (void)data; (void)err; (void)err_sz;
-    DLOG(DC_FSM, "so: shutoff");
+    DLOG(DC_FSM, "so");
     shutoff_func();
     mqtt_send_action_response("so", cid, true, 1);
     return true;
@@ -541,7 +541,7 @@ static bool remote_reset_can_run(void) {
     }
     if (off_since_ms == 0U) {
         off_since_ms = (uint32_t)bftm0_ct | 1U;
-        DLOG(DC_CMD, "stove OFF, %s%s%s in %u ms", gsm_reboot_pending ? "gr" : "",
+        DLOG(DC_CMD, "stove %s %s %s %u", gsm_reboot_pending ? "gr" : "",
              (gsm_reboot_pending && mcu_reset_pending) ? "+" : "", mcu_reset_pending ? "fr" : "",
              (unsigned int)REMOTE_RESET_OFF_SETTLE_MS);
         return false;
@@ -581,9 +581,9 @@ void remoteResetService(void) {
         /* Same clean state as after a power loss: bring the network up again from the start. */
         gsmRestartBringUp();
         if (ok) {
-            DLOG(DC_GSM, "gr: done, AT OK, network init in 5 s");
+            DLOG(DC_GSM, "gr");
         } else {
-            DLOGE(DC_GSM, "gr: modem not answering AT after reboot");
+            DLOGE(DC_GSM, "gr");
         }
     }
 
@@ -598,7 +598,7 @@ void remoteResetService(void) {
         mcu_reset_pending = false;
         memcpy(key_before, (const void *)SECRET_KEY_ADDRESS, sizeof(key_before));
 
-        DLOG(DC_SYS, "fr: factory reset, %d sessions erased", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+        DLOG(DC_SYS, "fr: factory reset, %d erased", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
         clearSevenSegDisplay();
         er = Emulated_EEPROM_Erase_All_Cook_Sessions();
         params_reset_to_defaults();     /* keeps the ICCID fold (payload "mid") */
@@ -608,7 +608,7 @@ void remoteResetService(void) {
         }
         if (Emulated_EEPROM_Read_Serial_ID() != sid_before ||
             memcmp(key_before, (const void *)SECRET_KEY_ADDRESS, sizeof(key_before)) != 0) {
-            DLOGE(DC_SYS, "fr: serial/key changed by the params write");
+            DLOGE(DC_SYS, "fr: serial/key changed");
         }
         for (i = 0; i < 2; i++) {       /* same signal as the factory erase */
             LEDC_allRedLEDs(true);
@@ -616,7 +616,7 @@ void remoteResetService(void) {
             LEDC_allRedLEDs(false);
             BFTM0_Delay_ms(500);
         }
-        DLOG(DC_SYS, "fr: MCU reset");
+        DLOG(DC_SYS, "fr");
         dlog_drain(30);
         BOOT_MODE = BOOT_MODE_AP;   /* restart the application, never the bootloader */
         NVIC_SystemReset();
@@ -626,7 +626,7 @@ void remoteResetService(void) {
 static bool command_gr(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)root; (void)data; (void)err; (void)err_sz;
     remoteGsmRebootRequest();
-    DLOG(DC_CMD, "gr queued, runs at stove OFF");
+    DLOG(DC_CMD, "gr");
     mqtt_send_action_response("gr", cid, true, 1);
     return true;
 }
@@ -634,7 +634,7 @@ static bool command_gr(int cid, cJSON* root, cJSON* data, char* err, size_t err_
 static bool command_fr(int cid, cJSON* root, cJSON* data, char* err, size_t err_sz) {
     (void)root; (void)data; (void)err; (void)err_sz;
     remoteMcuResetRequest();
-    DLOG(DC_CMD, "fr queued, runs at stove OFF");
+    DLOG(DC_CMD, "fr");
     mqtt_send_action_response("fr", cid, true, 1);
     return true;
 }
@@ -741,7 +741,7 @@ static void sms_handle_text(char *t) {
 
     for (i = 0U; t[i] != '\0'; i++) t[i] = (char)toupper((unsigned char)t[i]);
     while (*p == ' ') p++;
-    if (strncmp(p, "ATEC", 4) != 0) { DLOG(DC_CMD, "sms: not a command, deleted"); return; }
+    if (strncmp(p, "ATEC", 4) != 0) { DLOG(DC_CMD, "sms"); return; }
     p += 4;
     while (*p == ' ') p++;
     while (*p >= '0' && *p <= '9') { pin = pin * 10U + (uint32_t)(*p - '0'); p++; digits++; }
@@ -757,23 +757,23 @@ static void sms_handle_text(char *t) {
     qos = (bool)(strcmp(cmd, "QOS") == 0);
     if (digits != 6U || *p != '\0' ||
         (qos ? (arg < 0 || arg > 2) : (arg >= 0 || (strcmp(cmd, "GR") != 0 && strcmp(cmd, "FR") != 0)))) {
-        DLOGW(DC_CMD, "sms: bad format, deleted");
+        DLOGW(DC_CMD, "sms");
         return;
     }
     if (sms_bad_pin >= SMS_PIN_MAX_BAD) {
-        DLOGW(DC_CMD, "sms %s refused: locked after %u wrong PINs", cmd, (unsigned int)SMS_PIN_MAX_BAD);
+        DLOGW(DC_CMD, "sms %s %u", cmd, (unsigned int)SMS_PIN_MAX_BAD);
         return;
     }
     if (pin != sms_pin()) {
         sms_bad_pin++;
-        DLOGW(DC_CMD, "sms %s: wrong PIN (%u/%u)", cmd, (unsigned int)sms_bad_pin, (unsigned int)SMS_PIN_MAX_BAD);
+        DLOGW(DC_CMD, "sms %s %u %u", cmd, (unsigned int)sms_bad_pin, (unsigned int)SMS_PIN_MAX_BAD);
         return;
     }
     if (qos) {
         /* Same effect as the MQTT "qos" command: applies to the next publish, stored in flash. */
         g_params.mqtt_qos = arg;
         (void)Emulated_EEPROM_Write_RuntimeParams();
-        DLOG(DC_CMD, "sms QOS %d applied", arg);
+        DLOG(DC_CMD, "sms %d", arg);
         return;
     }
     if (cmd[0] == 'G') {
@@ -781,7 +781,7 @@ static void sms_handle_text(char *t) {
     } else {
         remoteMcuResetRequest();
     }
-    DLOG(DC_CMD, "sms %s queued, runs at stove OFF", cmd);
+    DLOG(DC_CMD, "sms %s", cmd);
 }
 
 /* SMS-08: the A76XX factory default is AT+CPMS "SM","SM","SM" (AUTO_SAVE). An SMS that arrived before the first 1.1.4
@@ -832,10 +832,10 @@ static void sms_sweep(void) {
             if (sms_pdu_text(pdu, nhex, text, sizeof(text)) > 0U) {
                 sms_handle_text(text);
             } else {
-                DLOG(DC_CMD, "sms %d: not a short text, deleted", idx);
+                DLOG(DC_CMD, "sms %d", idx);
             }
             if (!d.success) {
-                DLOGW(DC_CMD, "sms %d: delete failed, stop this sweep", idx);
+                DLOGW(DC_CMD, "sms %d", idx);
                 return;
             }
         }
@@ -875,7 +875,7 @@ static bool command_fota(int cid, cJSON* root, cJSON* data, char* err, size_t er
     const char *url = NULL, *usr = NULL, *pwd = NULL;
 
     if (!json_get_str(url_node, &url) || url[0] == '\0') {
-        snprintf(err, err_sz, "fota: missing or empty 'data' (URL)");
+        snprintf(err, err_sz, "fota URL");
         mqtt_send_action_response("fota", cid, false, 1);
         return false;
     }
@@ -888,7 +888,7 @@ static bool command_fota(int cid, cJSON* root, cJSON* data, char* err, size_t er
     strlcpy0(fwUpdate.ty, "fota", sizeof(fwUpdate.ty));
 
     fotaAvailable = true;
-    DLOG(DC_OTA, "fota queued, runs at stove OFF");
+    DLOG(DC_OTA, "fota");
     mqtt_send_action_response("fota", cid, true, 1);
 
     return true;
@@ -919,16 +919,16 @@ bool dispatch_command(const char* ty, int cid, cJSON* root, cJSON* data) {
     for (size_t i = 0; i < sizeof(CMDS)/sizeof(CMDS[0]); i++) {
         if (strcmp(ty, CMDS[i].name) == 0) {
             bool ok;
-            DLOG(DC_CMD, "rx %s cid=%d", ty, cid);
+            DLOG(DC_CMD, "rx %s %d", ty, cid);
             ok = CMDS[i].handle(cid, root, data, err, sizeof(err));
             if (err[0] != '\0') {
-                DLOGW(DC_CMD, "%s cid=%d: %s", ty, cid, err);
+                DLOGW(DC_CMD, "cid %s %d %s", ty, cid, err);
             }
             DLOG(DC_CMD, "%s cid=%d %s", ty, cid, ok ? "applied" : "not applied");
             return ok;
         }
     }
-    DLOGW(DC_CMD, "rx unknown '%s' cid=%d, rejected", ty, cid);
+    DLOGW(DC_CMD, "rx %s %d", ty, cid);
 //    printf("Unknown 'ty': %s (cid=%d)\n", ty, cid);
     mqtt_send_action_response(ty, cid, false, 1);
     return false;

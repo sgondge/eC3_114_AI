@@ -186,7 +186,7 @@ void fileSwitch(void) {
 					 * "usageBackup":false in the "fw" command skips the backup: the blocks are erased. */
 					bool backupOk = (bool)(fileOk && otaBackupBeforeUpdate(fwUpdate.usageBackup));
 					if (backupOk) {
-							DLOG(DC_OTA, "file complete, %s, reboot to IAP", fwUpdate.usageBackup ? "blocks safe" : "backup off");
+							DLOG(DC_OTA, "file %s", fwUpdate.usageBackup ? "blocks safe" : "backup off");
 							fwStatusBeforeReboot();     /* 1.1.4: the new image reports "updated" for this cid */
 							dlog_drain(30);
 							updateAnimationActive = false;  // Stop animation before reboot
@@ -197,9 +197,9 @@ void fileSwitch(void) {
 					} else {
 							fwStatusSet(fileOk ? FWST_BK_FAIL : FWST_FILE_BAD);   /* 1.1.4: reported once connected */
 							if (fileOk) {
-								DLOGE(DC_OTA, "backup not verified, update dropped, %d block(s) kept", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
+								DLOGE(DC_OTA, "backup %d", (int)Emulated_EEPROM_Read_Cooking_Session_Num());
 							} else {
-								DLOGE(DC_OTA, "file check failed (%s), update dropped", filenamePtr ? "incomplete" : "not found");
+								DLOGE(DC_OTA, "file %s", filenamePtr ? "incomplete" : "missing");
 							}
 							updateAnimationActive = false;
 							fwUpdate.success = false;
@@ -236,7 +236,7 @@ void updateDelay(void){
 void fotaUpdate(void) {
 	if (fotaAvailable && currentState == STATE_ONOFF) {
 		/* Only clear flag when we actually sent the command; otherwise keep retrying */
-		DLOG(DC_OTA, "fota: AT+CFOTA sent to modem");
+		DLOG(DC_OTA, "fota");
 		if (gsmFotaDownload(fwUpdate.data)) {
 			fotaAvailable = false;
 		}
@@ -252,11 +252,11 @@ void update(void){
 			static uint32_t wait_logged_ms = 0;
 			if (g_debug_mode && (wait_logged_ms == 0U || (bftm0_ct - wait_logged_ms) >= 60000U)) {
 				wait_logged_ms = bftm0_ct | 1U;
-				DLOG(DC_OTA, "fw waiting: publish pending");
+				DLOG(DC_OTA, "fw");
 			}
 			return;
 		}
-		DLOG(DC_OTA, "fw start: modem reset (AT+CRESET)");
+		DLOG(DC_OTA, "fw");
 		disableHdispSwitch();
 		clearSevenSegDisplay();
 		
@@ -305,7 +305,7 @@ static void gsmWatchdog(void) {
 	}
 	last_cycle = device_time | 1U;
 	down_since = 0U;
-	DLOGW(DC_GSM, "modem not answering (STATUS %d, silent AT %u): power cycle", (int)isGSMpoweredUp(), (unsigned int)gsm_at_silent);
+	DLOGW(DC_GSM, "modem %d %u", (int)isGSMpoweredUp(), (unsigned int)gsm_at_silent);
 	(void)GSMreboot();
 	gsmRestartBringUp();
 }
@@ -327,7 +327,7 @@ void process_uart_json_messages(void) {
 
         cJSON *root = cJSON_Parse(json_buf);
         if (!root) {
-            DLOGE(DC_CMD, "command JSON not parsed, len %d", (int)strlen(json_buf));
+            DLOGE(DC_CMD, "cmd %d", (int)strlen(json_buf));
         } else {
             cJSON *ty   = cJSON_GetObjectItemCaseSensitive(root, "ty");
             cJSON *cid  = cJSON_GetObjectItemCaseSensitive(root, "cid");
@@ -342,10 +342,10 @@ void process_uart_json_messages(void) {
                     last_cid = corr_id;
                     (void)dispatch_command(type, corr_id, root, data);
                 } else {
-                    DLOGW(DC_CMD, "dup cid %d (%s) ignored", corr_id, type);
+                    DLOGW(DC_CMD, "dup %d %s", corr_id, type);
                 }
             } else {
-                DLOGW(DC_CMD, "command without ty/cid ignored");
+                DLOGW(DC_CMD, "cmd");
             }
             cJSON_Delete(root);
         }
@@ -475,7 +475,8 @@ int main() {
 				syncSwitch();
 				batlvlSwitch();
 				atecdispSwitch();
-				plateConfigSwitch();	
+				plateConfigSwitch();
+				sessionCloseService();
 				checkShutoff();
 				updateSwitch();
 				fileSwitch();
@@ -547,7 +548,7 @@ int main() {
 						}
 						if (pb2_low_count >= PB2_OFF_DEBOUNCE_LOOPS) {
 							if (pb2_low_count == PB2_OFF_DEBOUNCE_LOOPS) {
-								DLOG(DC_PWR, "mains off (PB2 low)");
+								DLOG(DC_PWR, "mains");
 							}
 							turnOff = true;
 						}

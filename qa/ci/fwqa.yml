@@ -28,7 +28,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc gcc-multilib qemu-user cppcheck lcov
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc gcc-multilib qemu-user cmake cppcheck lcov
           pip install pytest
       - name: Restore history database
         # the DB is what makes new/fixed/flaky/reopened meaningful: persist it between runs (cache keyed by run, restored by prefix)

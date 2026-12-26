@@ -3,7 +3,12 @@
     <cppcheck version="2.21.0"/>
     <errors>
         <error id="duplicateExpressionTernary" severity="style" msg="Same expression in both branches of ternary operator." verbose="Finding the same expression in both branches of ternary operator is suspicious as the same code is executed regardless of the condition." cwe="398" file0="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/RTC.c">
-            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/RTC.c" line="174" column="66"/>
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/RTC.c" line="185" column="66"/>
+        </error>
+        <error id="constParameterCallback" severity="style" msg="Parameter &apos;node&apos; can be declared as pointer to const. However it seems that &apos;pu_apply_metaFreqHz&apos; is a callback function, if &apos;node&apos; is declared with const you might also need to cast function pointer(s)." verbose="Parameter &apos;node&apos; can be declared as pointer to const. However it seems that &apos;pu_apply_metaFreqHz&apos; is a callback function, if &apos;node&apos; is declared with const you might also need to cast function pointer(s)." cwe="398" file0="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/ota_commands.c">
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/ota_commands.c" line="302" column="40" info="Parameter &apos;node&apos; can be declared as pointer to const"/>
+            <location file="C:/Users/sgond/OneDrive/Desktop/eC3_114_AI/project/AP/ota_commands.c" line="327" column="27" info="You might need to cast the function pointer here"/>
+            <symbol>node</symbol>
         </error>
     </errors>
 </results>

@@ -31,6 +31,10 @@
   "added_run": 0,
   "reason": "KEY12 (9) enabled"
  },
+ "DBG-01": {
+  "added_run": 46,
+  "reason": "banner printed"
+ },
  "FWST-01": {
   "added_run": 24,
   "reason": "linked to AUTO-FWST-01"
